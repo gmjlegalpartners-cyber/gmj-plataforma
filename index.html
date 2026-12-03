@@ -191,6 +191,27 @@ a{color:var(--primary);text-decoration:none}
 .stat.gold{border-left:4px solid var(--gold)}
 .stat.green{border-left:4px solid var(--green)}
 .stat.amber{border-left:4px solid var(--amber)}
+/* ===== B82: Contador de ventas del mes (hero motivacional) ===== */
+.vh{position:relative;overflow:hidden;border-radius:18px;padding:22px 26px;color:#fff;margin-bottom:18px;background:radial-gradient(1200px 300px at 85% -40%, rgba(192,151,47,.35), transparent 60%),linear-gradient(135deg,#0f1f3d 0%,#16294d 55%,#1f3a63 100%);box-shadow:0 12px 34px rgba(15,31,61,.28)}
+.vh-row{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;flex-wrap:wrap}
+.vh-lab{font-size:12.5px;letter-spacing:1.5px;text-transform:uppercase;color:#cdd8ec;font-weight:700}
+.vh-rango{font-size:12.5px;color:#9fb0cf;margin-top:3px}
+.vh-numzone{display:flex;align-items:baseline;gap:14px;margin:8px 0 2px}
+.vh-num{font-size:82px;line-height:.9;font-weight:800;letter-spacing:-2px;background:linear-gradient(180deg,#fff,#e9d9a7);-webkit-background-clip:text;background-clip:text;color:transparent}
+.vh-numcap{font-size:15px;color:#cdd8ec;font-weight:600}
+.vh-trofeo{font-size:38px}
+.vh-barzone{flex:1;min-width:300px;margin-top:6px}
+.vh-barhead{display:flex;justify-content:space-between;gap:12px;font-size:12.5px;color:#cdd8ec;margin:2px 0 30px;flex-wrap:wrap}
+.vh-next{color:#f0d98a;font-weight:700}
+.vh-track{position:relative;height:16px;border-radius:999px;background:rgba(255,255,255,.12)}
+.vh-fill{position:absolute;left:0;top:0;bottom:0;border-radius:999px;background:linear-gradient(90deg,#c0972f,#e9c766);box-shadow:0 0 14px rgba(233,199,102,.55);transition:width .9s cubic-bezier(.2,.8,.2,1)}
+.vh-flag{position:absolute;top:-4px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center}
+.vh-pin{width:2px;height:24px;background:rgba(255,255,255,.5)}
+.vh-chip{margin-top:4px;font-size:11px;font-weight:700;color:#0f1f3d;background:#fff;border-radius:999px;padding:2px 9px;white-space:nowrap}
+.vh-flag.done .vh-chip{background:#e9c766}
+.vh-fi{position:absolute;top:-24px;font-size:15px}
+.vh-msg{margin-top:14px;font-size:13.5px;color:#dbe4f3}
+.vh-msg b{color:#f0d98a}
 
 table{width:100%;border-collapse:collapse}
 th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);font-weight:600;padding:11px 14px;border-bottom:1px solid var(--line);background:#fafbfc}
@@ -441,7 +462,7 @@ function clientFormLink(token){
   if(CLIENT_FORM_BASE) return CLIENT_FORM_BASE.replace(/\/+$/,"") + "/" + token;
   return location.href.split("#")[0] + "#form=" + token;
 }
-const BUILD = "2026.11.25 · B81";
+const BUILD = "2026.12.03 · B82";
 // Envío automático de mail por Gmail (backend send-mail). En pausa por ahora:
 // el mail funciona en modo manual (descarga el PDF + abre el correo para adjuntar).
 const MAIL_AUTO_SEND = false;
@@ -1595,6 +1616,64 @@ async function calSetRealizada(cid,aid,val){
 /* ============================================================
    DASHBOARD
    ============================================================ */
+/* ===== B82: Contador de ventas del mes + confeti (visible para todo el equipo) ===== */
+const VENTAS_GOALS=[45,60,70];
+const _MESES_ES=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+// Cuenta TODOS los casos nuevos creados en el mes en curso (incluye archivados; si se borra, baja solo).
+function ventasDelMes(){ const ym=todayISO().slice(0,7); return (DB.casos||[]).filter(c=>c&&(c.fechaAlta||"").slice(0,7)===ym).length; }
+function _ultimoDiaMes(){ const d=new Date(); return new Date(d.getFullYear(),d.getMonth()+1,0).getDate(); }
+function ventasHeroHtml(){
+  const v=ventasDelMes(), MAX=VENTAS_GOALS[VENTAS_GOALS.length-1];
+  const pct=Math.min(v/MAX*100,100);
+  const next=VENTAS_GOALS.find(g=>v<g);
+  const nextTxt= next? `Próximo objetivo: ${next} · falta${(next-v)===1?'':'n'} ${next-v}` : "¡Objetivo máximo alcanzado! 🏆";
+  const msg= next? `¡Vamos equipo! Falta${(next-v)===1?'':'n'} <b>${next-v} venta${(next-v)===1?'':'s'}</b> para el próximo objetivo. 💪` : `<b>¡Récord!</b> Superaron las ${MAX} ventas. 🎉`;
+  const icons={45:'🎯',60:'🚀',70:'🏆'};
+  const flags=VENTAS_GOALS.map(g=>{const p=g/MAX*100;const done=v>=g;return `<div class="vh-flag${done?' done':''}" style="left:${p}%"><div class="vh-fi">${icons[g]||'🏁'}</div><div class="vh-pin"></div><div class="vh-chip">${g}</div></div>`;}).join("");
+  const mes=_MESES_ES[new Date().getMonth()];
+  return `<div class="vh">
+    <div class="vh-row">
+      <div><div class="vh-lab">🔥 Ventas de ${mes}</div>
+        <div class="vh-rango">del 1 al ${_ultimoDiaMes()} de ${mes} · se renueva cada mes</div>
+        <div class="vh-numzone"><span class="vh-num">${v}</span><span class="vh-numcap">venta${v===1?'':'s'}<br>este mes</span></div></div>
+      <div class="vh-trofeo">🏆</div>
+    </div>
+    <div class="vh-barzone">
+      <div class="vh-barhead"><span>Progreso hacia los objetivos</span><span class="vh-next">${nextTxt}</span></div>
+      <div class="vh-track"><div class="vh-fill" style="width:${pct}%"></div>${flags}</div>
+      <div class="vh-msg">${msg}</div>
+    </div>
+  </div>`;
+}
+// Confeti liviano por canvas (sin librerías). Seguro ante cualquier error.
+function lanzarConfeti(){
+  try{
+    let cv=document.getElementById("gmjConfetti");
+    if(!cv){ cv=document.createElement("canvas"); cv.id="gmjConfetti"; cv.style.cssText="position:fixed;inset:0;pointer-events:none;z-index:99999"; document.body.appendChild(cv); }
+    const ctx=cv.getContext("2d"); cv.width=innerWidth; cv.height=innerHeight;
+    window._gmjConfParts=window._gmjConfParts||[];
+    const colors=['#c0972f','#e9c766','#1f4e8c','#15803d','#ffffff','#f0d98a'];
+    for(let i=0;i<150;i++){ window._gmjConfParts.push({x:innerWidth*0.5+(Math.random()-.5)*160,y:innerHeight*0.28,vx:(Math.random()-.5)*11,vy:Math.random()*-14-4,g:0.32+Math.random()*0.1,s:6+Math.random()*6,rot:Math.random()*6.28,vr:(Math.random()-.5)*0.4,c:colors[(Math.random()*colors.length)|0],life:0}); }
+    if(!window._gmjConfRaf){
+      const tick=()=>{ ctx.clearRect(0,0,cv.width,cv.height); const P=window._gmjConfParts||[];
+        for(let i=P.length-1;i>=0;i--){ const p=P[i]; p.vy+=p.g;p.x+=p.vx;p.y+=p.vy;p.rot+=p.vr;p.life++;
+          ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.rot);ctx.fillStyle=p.c;ctx.fillRect(-p.s/2,-p.s/2,p.s,p.s*0.6);ctx.restore();
+          if(p.y>cv.height+40||p.life>260) P.splice(i,1); }
+        if(P.length) window._gmjConfRaf=requestAnimationFrame(tick); else { window._gmjConfRaf=null; ctx.clearRect(0,0,cv.width,cv.height); } };
+      window._gmjConfRaf=requestAnimationFrame(tick);
+    }
+  }catch(e){ console.error("confeti",e); }
+}
+function _ventasSeenKey(){ return "gmj_ventas_seen_"+todayISO().slice(0,7); }
+// Marca el total actual como "ya visto" (lo usa quien crea el caso, para no duplicar confeti).
+function ventasMarcarVisto(){ try{ localStorage.setItem(_ventasSeenKey(), String(ventasDelMes())); }catch(e){} }
+// Al entrar/actualizar: si hay más ventas que la última vez que vi, festejo. La 1ª vez solo guarda (sin confeti).
+function checkVentasConfeti(){
+  try{ const cur=ventasDelMes(); const raw=localStorage.getItem(_ventasSeenKey()); const seen=raw==null?null:parseInt(raw,10);
+    if(seen!=null && !isNaN(seen) && cur>seen){ lanzarConfeti(); }
+    localStorage.setItem(_ventasSeenKey(), String(cur));
+  }catch(e){}
+}
 function renderDashboard(){
   setCrumb("Panel de control");
   const cs=casosActivos();
@@ -1666,6 +1745,7 @@ function renderDashboard(){
   document.getElementById("view").innerHTML=`
     <div class="pagehead"><div><h2>Hola, ${esc(SESSION.nombre.split(" ")[0])} 👋</h2><div class="sub">${isSocio()?"Vista completa del estudio":"Vista operativa"} · ${cs.length} casos en total</div></div>
       <button class="btn btn-primary" onclick="openNewCase()">＋ Nuevo caso</button></div>
+    ${ventasHeroHtml()}
     <div class="grid g4" style="margin-bottom:18px">
       <div class="stat accent"><div class="lab">Casos activos</div><div class="val">${activos}</div><div class="sub">de ${cs.length} totales</div></div>
       <div class="stat amber"><div class="lab">Documentación pendiente</div><div class="val">${pendDoc}</div><div class="sub">requieren seguimiento</div></div>
@@ -1680,6 +1760,7 @@ function renderDashboard(){
     </div>
     <div class="card" style="margin-top:18px"><div class="card-h"><h3>Próximas audiencias de mediación</h3><span class="badge b-gold">${med.length}</span></div>
       <table><thead><tr><th>Cliente</th><th>Fecha y hora</th><th>Modalidad</th><th>Calendario</th></tr></thead><tbody>${medRows}</tbody></table></div>`;
+  checkVentasConfeti(); // si hay ventas nuevas desde la última vez que entré, festejo
 }
 
 /* ============================================================
@@ -2020,6 +2101,7 @@ async function createCase(){
   logAction(c,"Caso creado");
   DB.casos.unshift(c);
   if(CLOUD){ CURRENT=c; cloudInsertCase(c); } else { save(); }
+  try{ lanzarConfeti(); ventasMarcarVisto(); }catch(e){}
   closeModal(); toast("Caso "+id+" creado");
   go("caso", id);
 }
@@ -6892,6 +6974,7 @@ async function generarCasoDesdePresupuesto(id){
   p.casoId=idc;
   if(CLOUD){ CURRENT=c; try{ await cloudInsertCase(c); }catch(e){ console.error(e); } await persistPresupuesto(p); }
   else { save(); }
+  try{ lanzarConfeti(); ventasMarcarVisto(); }catch(e){}
   toast("Caso "+idc+" creado desde el presupuesto ✓");
   go("caso", idc);
 }

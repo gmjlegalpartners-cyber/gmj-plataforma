@@ -212,6 +212,21 @@ a{color:var(--primary);text-decoration:none}
 .vh-fi{position:absolute;top:-24px;font-size:15px}
 .vh-msg{margin-top:14px;font-size:13.5px;color:#dbe4f3}
 .vh-msg b{color:#f0d98a}
+/* ===== B83: Cuentas reclamadas (tilde de recuperación) ===== */
+.cr-acc{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;cursor:pointer;transition:background .15s,border-color .15s}
+.cr-acc.rec{background:#f2fbf5;border-color:#bbe8cb}
+.cr-acc input{width:19px;height:19px;flex:none;cursor:pointer}
+.cr-ico{width:26px;height:26px;border-radius:7px;background:#eef2f7;display:flex;align-items:center;justify-content:center;font-size:14px;flex:none}
+.cr-info{flex:1;min-width:0;display:flex;flex-direction:column}
+.cr-h{font-weight:700;color:var(--navy);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cr-acc.rec .cr-h{color:var(--green)}
+.cr-u{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cr-pri{font-size:10px;font-weight:700;color:var(--primary);background:#e4edf8;border-radius:999px;padding:1px 7px;margin-left:6px}
+.cr-mini{display:flex;align-items:center;gap:7px;font-size:12.5px;padding:2px 0;cursor:pointer}
+.cr-mini input{width:15px;height:15px;flex:none;cursor:pointer}
+.cr-mini .mh{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px}
+.cr-mini.rec .mh{color:var(--green);font-weight:600}
+.cr-minisum{font-size:11px;color:var(--muted);margin-top:4px}
 
 table{width:100%;border-collapse:collapse}
 th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);font-weight:600;padding:11px 14px;border-bottom:1px solid var(--line);background:#fafbfc}
@@ -462,7 +477,7 @@ function clientFormLink(token){
   if(CLIENT_FORM_BASE) return CLIENT_FORM_BASE.replace(/\/+$/,"") + "/" + token;
   return location.href.split("#")[0] + "#form=" + token;
 }
-const BUILD = "2026.12.03 · B82";
+const BUILD = "2026.12.03 · B83";
 // Envío automático de mail por Gmail (backend send-mail). En pausa por ahora:
 // el mail funciona en modo manual (descarga el PDF + abre el correo para adjuntar).
 const MAIL_AUTO_SEND = false;
@@ -1620,7 +1635,7 @@ async function calSetRealizada(cid,aid,val){
 const VENTAS_GOALS=[45,60,70];
 const _MESES_ES=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 // Cuenta TODOS los casos nuevos creados en el mes en curso (incluye archivados; si se borra, baja solo).
-function ventasDelMes(){ const ym=todayISO().slice(0,7); return (DB.casos||[]).filter(c=>c&&(c.fechaAlta||"").slice(0,7)===ym).length; }
+function ventasDelMes(){ const ym=todayISO().slice(0,7); return (DB.casos||[]).filter(c=>c&&(c.fechaAlta||"").slice(0,7)===ym && c.esVenta!==false).length; }
 function _ultimoDiaMes(){ const d=new Date(); return new Date(d.getFullYear(),d.getMonth()+1,0).getDate(); }
 function ventasHeroHtml(){
   const v=ventasDelMes(), MAX=VENTAS_GOALS[VENTAS_GOALS.length-1];
@@ -1663,6 +1678,68 @@ function lanzarConfeti(){
       window._gmjConfRaf=requestAnimationFrame(tick);
     }
   }catch(e){ console.error("confeti",e); }
+}
+// ===== B83: Cuentas reclamadas (principal + adicionales) con tilde de recuperación =====
+function _platIcon(p){ p=(p||"").toLowerCase(); if(p.indexOf("insta")>=0) return "📸"; if(p.indexOf("face")>=0) return "📘"; return "🌐"; }
+// Lista unificada de cuentas reclamadas del caso. key='main' para la principal, 'add:i' para adicionales.
+function cuentasReclamadas(c){
+  const out=[];
+  if(c&&c.cuenta){ const id=cuentaIdent(c.cuenta)||c.cuenta.url||""; if(id||c.cuenta.url){ out.push({key:"main", ident:id||"(cuenta principal)", url:c.cuenta.url||"", plataforma:c.cuenta.plataforma||"", recuperada:!!c.cuenta.recuperada, principal:true}); } }
+  (Array.isArray(c&&c.cuentasAfectadas)?c.cuentasAfectadas:[]).forEach((q,i)=>{ if(!q) return; if(!(q.url||q.emailVinc||q.handle)) return; const id=cuentaIdent(q)||q.url||q.emailVinc||("cuenta "+(i+2)); out.push({key:"add:"+i, ident:id, url:q.url||"", plataforma:q.plataforma||"", recuperada:!!q.recuperada, principal:false}); });
+  return out;
+}
+function cuentasRecCount(c){ const l=cuentasReclamadas(c); return {rec:l.filter(x=>x.recuperada).length, total:l.length}; }
+// Aplica el cambio de recuperada sobre el objeto del caso (sin persistir todavía).
+function _setCuentaRec(c, key, val){
+  if(key==="main"){ c.cuenta=c.cuenta||{}; c.cuenta.recuperada=val; c.cuenta.recuperadaFecha=val?todayISO():""; }
+  else { const i=parseInt(String(key).split(":")[1],10); if(c.cuentasAfectadas&&c.cuentasAfectadas[i]){ c.cuentasAfectadas[i].recuperada=val; c.cuentasAfectadas[i].recuperadaFecha=val?todayISO():""; } }
+}
+// Tilde desde la ficha del caso (re-renderiza el resumen).
+async function toggleCuentaRec(ev, casoId, key){
+  try{ if(ev) ev.stopPropagation(); }catch(e){}
+  const c=DB.casos.find(x=>x.id===casoId); if(!c) return;
+  const checked=ev&&ev.target?ev.target.checked:true;
+  _setCuentaRec(c, key, checked);
+  logAction(c, (checked?"Cuenta recuperada ✓":"Cuenta marcada como pendiente")+" ("+key+")");
+  await persistCaso(c);
+  if(ROUTE==="caso" && CURRENT && CURRENT.id===casoId) renderTab();
+}
+// Tilde desde el LISTADO (sin re-render completo: actualiza la fila en el lugar).
+function toggleCuentaRecLista(ev, casoId, key){
+  try{ ev.stopPropagation(); }catch(e){}
+  const cb=ev.target; const c=DB.casos.find(x=>x.id===casoId); if(!c){ return; }
+  _setCuentaRec(c, key, cb.checked);
+  persistCaso(c); // en segundo plano
+  const lbl=cb.closest(".cr-mini"); if(lbl) lbl.classList.toggle("rec", cb.checked);
+  const cell=cb.closest("td"); if(cell){ const cs=cell.querySelectorAll(".cr-mini input"); let n=0; cs.forEach(x=>{if(x.checked)n++;}); const s=cell.querySelector(".cr-minisum"); if(s) s.textContent=n+"/"+cs.length+" recuperadas"; }
+}
+// Render de la tarjeta de cuentas reclamadas (ficha del caso).
+function cuentasReclamadasHtml(c){
+  const l=cuentasReclamadas(c);
+  if(!l.length) return `<div class="empty" style="padding:12px">Todavía no hay cuentas cargadas. Se completan con el formulario del cliente.</div>`;
+  const rows=l.map(a=>`<label class="cr-acc${a.recuperada?' rec':''}">
+      <input type="checkbox" ${a.recuperada?'checked':''} onchange="toggleCuentaRec(event,'${c.id}','${a.key}')">
+      <span class="cr-ico">${_platIcon(a.plataforma)}</span>
+      <span class="cr-info"><span class="cr-h">${esc(a.ident)}${a.principal?'<span class="cr-pri">PRINCIPAL</span>':''}</span>${a.url?`<span class="cr-u">${esc(a.url)}</span>`:''}</span>
+      <span class="badge ${a.recuperada?'b-green':'b-grey'}">${a.recuperada?'Recuperada ✓':'Pendiente'}</span>
+    </label>`).join("");
+  const n=l.filter(x=>x.recuperada).length, pct=l.length?Math.round(n/l.length*100):0;
+  return rows+`<div class="progress" style="margin-top:10px"><i style="width:${pct}%"></i></div><div class="hint" style="margin-top:8px">Tildá cada cuenta a medida que se va recuperando. Se guarda solo y lo ve todo el equipo.</div>`;
+}
+// Render compacto para el LISTADO de casos.
+function cuentasReclamadasMiniHtml(c){
+  const l=cuentasReclamadas(c);
+  if(!l.length) return `<span class="badge b-grey">—</span>`;
+  const rows=l.map(a=>`<label class="cr-mini${a.recuperada?' rec':''}" onclick="event.stopPropagation()" title="${esc(a.plataforma||'')}">
+      <input type="checkbox" ${a.recuperada?'checked':''} onchange="toggleCuentaRecLista(event,'${c.id}','${a.key}')">
+      <span class="mh">${esc(a.ident)}</span></label>`).join("");
+  const n=l.filter(x=>x.recuperada).length;
+  return rows+`<div class="cr-minisum">${n}/${l.length} recuperadas</div>`;
+}
+function toggleEsVenta(casoId, checked){
+  const c=DB.casos.find(x=>x.id===casoId); if(!c) return;
+  c.esVenta=checked; logAction(c, checked?"Marcado como VENTA (cuenta al mes)":"Marcado como NO venta");
+  persistCaso(c); toast(checked?"Cuenta como venta del mes ✓":"Ya no cuenta como venta");
 }
 function _ventasSeenKey(){ return "gmj_ventas_seen_"+todayISO().slice(0,7); }
 // Marca el total actual como "ya visto" (lo usa quien crea el caso, para no duplicar confeti).
@@ -1794,7 +1871,7 @@ function renderCasos(){
     const ets=casoEtiquetas(c);
     return `<tr class="clickable" onclick="go('caso','${c.id}')">
       <td><b style="color:var(--navy)">${esc(clienteFull(c))}</b><br><small style="color:var(--muted)">${esc(c.id)} · ${fdate(c.fechaAlta)}</small></td>
-      <td>${esc(c.cuenta.handle||"—")}<br><small style="color:var(--muted)">${esc(c.cuenta.plataforma||"")}</small></td>
+      <td style="min-width:210px" onclick="event.stopPropagation()">${cuentasReclamadasMiniHtml(c)}</td>
       <td style="max-width:220px">${ets.length?ets.map(n=>`<span class="badge ${etiquetaColor(n)}" style="margin:1px 2px;font-size:11px">${esc(n)}</span>`).join(""):'<span class="badge b-grey">—</span>'}</td>
       <td style="text-align:center;white-space:nowrap;font-size:11px;line-height:1.7">
         ${tieneMed?`<span class="badge ${(!px.realizada && px.fecha>=todayISO())?'b-green':'b-grey'}" title="Próxima audiencia: ${fdate(px.fecha)}${px.realizada?' (realizada)':''}">📅 ${fdate(px.fecha)} · ${audOrdN(c,px)}ª</span>`:`<span class="badge b-grey">sin fecha</span>`}
@@ -1818,7 +1895,7 @@ function renderCasos(){
       ${FILTER.estado||FILTER.q||FILTER.check?`<button class="btn btn-ghost btn-sm" onclick="FILTER.q='';FILTER.estado='';FILTER.check='';renderCasos()">Limpiar</button>`:''}
     </div>
     <div class="card">
-      <table><thead><tr><th>Cliente</th><th>Cuenta</th><th>Etiquetas</th><th style="text-align:center">Mediación / Control</th><th>Patrocinante</th><th>Avance</th><th>${FILTER.arch?'':'Límite'}</th></tr></thead>
+      <table><thead><tr><th>Cliente</th><th>Cuentas reclamadas</th><th>Etiquetas</th><th style="text-align:center">Mediación / Control</th><th>Patrocinante</th><th>Avance</th><th>${FILTER.arch?'':'Límite'}</th></tr></thead>
       <tbody>${rows||`<tr><td colspan="7"><div class="empty"><div class="ico">📁</div>${FILTER.arch?'No hay casos archivados':'No hay casos que coincidan'}</div></td></tr>`}</tbody></table>
     </div>`;
   setTimeout(()=>{const fq=document.getElementById('fq');if(fq){try{fq.focus({preventScroll:true});}catch(e){fq.focus();}fq.setSelectionRange(fq.value.length,fq.value.length);}},0);
@@ -2071,7 +2148,12 @@ function openNewCase(){
     <div class="frow fr2">
       <div class="field"><label>Responsable interno</label><select id="nc_resp">${DB.usuarios.map(u=>`<option value="${u.id}">${esc(u.nombre)}</option>`).join("")}</select></div>
       <div class="field"><label>Abogado patrocinante</label><select id="nc_ab">${DB.abogados.map(a=>`<option value="${a.id}">${esc(a.nombre)}</option>`).join("")}</select></div>
-    </div>`,
+    </div>
+    <label class="novta" style="display:flex;align-items:flex-start;gap:10px;background:var(--amber-bg);border:1px solid #e7cf93;border-radius:10px;padding:11px 13px;margin-top:6px;cursor:pointer">
+      <input type="checkbox" id="nc_noventa" style="width:18px;height:18px;margin-top:1px;flex:none">
+      <span style="font-size:13px;color:#6b5312">Este caso <b>NO es una venta</b> (no suma al contador del mes)
+        <small style="display:block;color:#8a6d1e;font-weight:400;margin-top:2px">Por defecto todo caso cuenta como venta. Tildá solo si es de prueba o una mediación extra de un caso que ya existe.</small></span>
+    </label>`,
     footer:`<button class="btn btn-ghost" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="createCase()">Crear caso</button>`});
 }
 // B52: número de caso atómico desde la base (evita que dos usuarios caigan en el mismo id y se pisen).
@@ -2096,12 +2178,13 @@ async function createCase(){
     pagos:[],
     gastos:GASTOS_DEFAULT.map(n=>({id:uid("g"),nombre:n,estado:"pendiente",importe:"",moneda:"ARS",fecha:"",medio:"",obs:"",adjunto:""})),
     docs:[], tareas:[], adjuntos:[], cuentasAfectadas:[], drive:{link:"",creada:false}, objeto:DB.config.objeto, citarFacebook:true, audiencia:null, avance:{}, kanbanEtapa:(DB.config.kanbanEtapas&&DB.config.kanbanEtapas[0]&&DB.config.kanbanEtapas[0].id)||"",
-    historial:[], formToken:null, observaciones:""
+    historial:[], formToken:null, observaciones:"",
+    esVenta: !chkVal("nc_noventa")  // por defecto es venta; se destilda solo si NO es venta
   });
-  logAction(c,"Caso creado");
+  logAction(c,"Caso creado"+(c.esVenta?"":" (marcado como NO venta)"));
   DB.casos.unshift(c);
   if(CLOUD){ CURRENT=c; cloudInsertCase(c); } else { save(); }
-  try{ lanzarConfeti(); ventasMarcarVisto(); }catch(e){}
+  if(c.esVenta){ try{ lanzarConfeti(); ventasMarcarVisto(); }catch(e){} } // festejo solo si es venta
   closeModal(); toast("Caso "+id+" creado");
   go("caso", id);
 }
@@ -2216,18 +2299,14 @@ function tabResumen(c){
         <dt>Patrocinante</dt><dd>${esc(abLabel(c.abogadoPatrocinante))}</dd>
         <dt>Próxima acción</dt><dd>${esc(c.proximaAccion||"—")}</dd>
         <dt>Fecha límite</dt><dd>${fdate(c.fechaLimite)}</dd>
+        <dt>¿Es venta?</dt><dd><label style="cursor:pointer;display:inline-flex;align-items:center;gap:7px"><input type="checkbox" ${c.esVenta!==false?'checked':''} onchange="toggleEsVenta('${c.id}',this.checked)" style="width:16px;height:16px"> <span>${c.esVenta!==false?'Sí, cuenta al mes':'No cuenta'}</span></label></dd>
       </dl>
       <div style="margin-top:14px"><div style="font-size:12px;color:var(--muted)">Avance del expediente: ${prog}%</div><div class="progress"><i style="width:${prog}%"></i></div></div>
     </div></div>
-    <div class="card"><div class="card-h"><h3>Cuenta afectada</h3></div><div class="card-b">
-      <dl class="kv">
-        <dt>Plataforma</dt><dd>${esc(c.cuenta.plataforma||"—")}</dd>
-        <dt>Usuario</dt><dd>${esc(cuentaIdent(c.cuenta)||"—")}</dd>
-        <dt>URL</dt><dd>${c.cuenta.url?`<a href="${esc(c.cuenta.url)}" target="_blank">ver cuenta ↗</a>`:"—"}</dd>
-        ${c.cuenta.tipo?`<dt>Tipo de cuenta</dt><dd>${esc(c.cuenta.tipo)}</dd>`:''}
-        <dt>Pauta publicitaria</dt><dd>${c.cuenta.pautaActiva?"Sí":"No"}</dd>
-        <dt>Saldo retenido</dt><dd>${c.cuenta.saldoRetenido?"Sí":"No"}</dd>
-      </dl></div></div>
+    <div class="card"><div class="card-h"><h3>Cuentas reclamadas</h3><span class="badge ${(()=>{const r=cuentasRecCount(c);return r.total&&r.rec===r.total?'b-green':'b-grey';})()}">${(()=>{const r=cuentasRecCount(c);return r.rec+"/"+r.total+" recuperadas";})()}</span></div><div class="card-b">
+      ${cuentasReclamadasHtml(c)}
+      ${(c.cuenta.pautaActiva||c.cuenta.saldoRetenido||c.cuenta.tipo)?`<div class="hint" style="margin-top:8px">Principal: ${c.cuenta.tipo?esc(c.cuenta.tipo)+' · ':''}${c.cuenta.pautaActiva?'pauta activa · ':''}${c.cuenta.saldoRetenido?'saldo retenido':''}</div>`:''}
+    </div></div>
     ${finBlock}
     ${(()=>{ const auds=audsOf(c); if(!auds.length) return ''; const next=proxAud(c)||auds[0];
       return `<div class="card"><div class="card-h"><h3>Audiencias de mediación</h3><span class="badge ${next.realizada?'b-green':next.calCreado?'b-blue':'b-gold'}">${auds.length>1?auds.length+' agendadas':(next.realizada?'Realizada':next.calCreado?'En calendario':'Agendada')}</span></div><div class="card-b">

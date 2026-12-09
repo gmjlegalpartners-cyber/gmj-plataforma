@@ -477,7 +477,7 @@ function clientFormLink(token){
   if(CLIENT_FORM_BASE) return CLIENT_FORM_BASE.replace(/\/+$/,"") + "/" + token;
   return location.href.split("#")[0] + "#form=" + token;
 }
-const BUILD = "2026.12.03 · B83";
+const BUILD = "2026.12.09 · B84";
 // Envío automático de mail por Gmail (backend send-mail). En pausa por ahora:
 // el mail funciona en modo manual (descarga el PDF + abre el correo para adjuntar).
 const MAIL_AUTO_SEND = false;
@@ -880,6 +880,19 @@ async function cloudLoad(){
     setTimeout(()=>{ try{ cloudLoad(); }catch(e){} }, 4000);
     return;
   }
+  // B84: si FALLA LA PRIMERA CARGA (todavía no hay datos), reintentamos en lugar de mostrar todo en cero.
+  if(_fail && !_yaHabia){
+    window._cloudLoadRetries=(window._cloudLoadRetries||0);
+    if(window._cloudLoadRetries<5){
+      window._cloudLoadRetries++;
+      console.warn("cloudLoad: error en la primera carga ("+window._cloudLoadRetries+"), reintento", _fail.error);
+      try{ toast("Cargando datos…","err"); }catch(e){}
+      setTimeout(()=>{ try{ cloudLoad(); }catch(e){} }, 1500);
+      return;
+    }
+    console.warn("cloudLoad: la primera carga sigue fallando tras varios intentos", _fail.error);
+  }
+  window._cloudLoadRetries=0;
   const cfg = (st.data && st.data.data) || {};
   DB = {
     config:{ estudio:cfg.estudio||{}, asistenteMail:cfg.asistenteMail||"", mediador:cfg.mediador||"", requeridos:cfg.requeridos||[], objeto:cfg.objeto||"", plantillas:cfg.plantillas||{}, etiquetas:(Array.isArray(cfg.etiquetas)&&cfg.etiquetas.length)?cfg.etiquetas:JSON.parse(JSON.stringify(ETIQUETAS_DEFAULT)), promptSintesis:cfg.promptSintesis||"", informeModeloGuia:cfg.informeModeloGuia||"", tycTexto:cfg.tycTexto||"", honMediador:cfg.honMediador||50000, calInvitados:(cfg.calInvitados!=null?cfg.calInvitados:"maria.gmele@gmj-abogados.com.ar"), kanbanEtapas:(Array.isArray(cfg.kanbanEtapas)&&cfg.kanbanEtapas.length)?cfg.kanbanEtapas:JSON.parse(JSON.stringify(KANBAN_ETAPAS_DEFAULT)) },

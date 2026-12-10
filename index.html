@@ -477,7 +477,7 @@ function clientFormLink(token){
   if(CLIENT_FORM_BASE) return CLIENT_FORM_BASE.replace(/\/+$/,"") + "/" + token;
   return location.href.split("#")[0] + "#form=" + token;
 }
-const BUILD = "2026.12.09 · B84";
+const BUILD = "2026.12.09 · B85";
 // Envío automático de mail por Gmail (backend send-mail). En pausa por ahora:
 // el mail funciona en modo manual (descarga el PDF + abre el correo para adjuntar).
 const MAIL_AUTO_SEND = false;
@@ -880,17 +880,21 @@ async function cloudLoad(){
     setTimeout(()=>{ try{ cloudLoad(); }catch(e){} }, 4000);
     return;
   }
-  // B84: si FALLA LA PRIMERA CARGA (todavía no hay datos), reintentamos en lugar de mostrar todo en cero.
+  // B85: si FALLA LA PRIMERA CARGA (todavía no hay datos), reintentamos en lugar de mostrar todo en cero,
+  // pero SUAVE y con espera creciente (5s, 12s) para NO generar una tormenta de conexiones a la base.
   if(_fail && !_yaHabia){
     window._cloudLoadRetries=(window._cloudLoadRetries||0);
-    if(window._cloudLoadRetries<5){
+    const _backoff=[5000,12000];
+    if(window._cloudLoadRetries<_backoff.length){
+      const _wait=_backoff[window._cloudLoadRetries];
       window._cloudLoadRetries++;
-      console.warn("cloudLoad: error en la primera carga ("+window._cloudLoadRetries+"), reintento", _fail.error);
-      try{ toast("Cargando datos…","err"); }catch(e){}
-      setTimeout(()=>{ try{ cloudLoad(); }catch(e){} }, 1500);
+      console.warn("cloudLoad: error en la primera carga ("+window._cloudLoadRetries+"), reintento en "+_wait+"ms", _fail.error);
+      try{ toast("Conectando con el servidor…","err"); }catch(e){}
+      setTimeout(()=>{ try{ cloudLoad(); }catch(e){} }, _wait);
       return;
     }
     console.warn("cloudLoad: la primera carga sigue fallando tras varios intentos", _fail.error);
+    try{ toast("No se pudo conectar. Reintentá en unos minutos (el servidor está sobrecargado).","err"); }catch(e){}
   }
   window._cloudLoadRetries=0;
   const cfg = (st.data && st.data.data) || {};

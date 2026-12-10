@@ -477,7 +477,7 @@ function clientFormLink(token){
   if(CLIENT_FORM_BASE) return CLIENT_FORM_BASE.replace(/\/+$/,"") + "/" + token;
   return location.href.split("#")[0] + "#form=" + token;
 }
-const BUILD = "2026.12.09 · B85";
+const BUILD = "2026.12.10 · B86";
 // Envío automático de mail por Gmail (backend send-mail). En pausa por ahora:
 // el mail funciona en modo manual (descarga el PDF + abre el correo para adjuntar).
 const MAIL_AUTO_SEND = false;
@@ -4821,6 +4821,15 @@ function sendByMail(what){
    ============================================================ */
 function openClientForm(token){ location.hash="form="+token; renderClientForm(token); }
 function renderClientForm(token){ const c=DB.casos.find(x=>x.formToken===token); paintForm(token,c,"submitClientForm"); }
+// B86: fetch con TIMEOUT (AbortController). Sin esto, si una edge function tarda o no responde,
+// el formulario del cliente queda colgado para siempre en el spinner. Con timeout, falla acotado.
+function fetchConTimeout(url, opts, ms){
+  ms = ms || 45000;
+  var ctl = (typeof AbortController!=="undefined") ? new AbortController() : null;
+  var to = ctl ? setTimeout(function(){ try{ctl.abort();}catch(e){} }, ms) : null;
+  var o = Object.assign({}, opts||{}); if(ctl) o.signal=ctl.signal;
+  return fetch(url, o).finally(function(){ if(to) clearTimeout(to); });
+}
 async function renderClientFormCloud(token){
   // El cliente entra SIN login: en esta ruta DB todavía no está inicializado.
   // El backend public-form ahora devuelve config, y más abajo se hace DB.config=...;
@@ -4830,7 +4839,7 @@ async function renderClientFormCloud(token){
   let root=document.getElementById("formRoot"); if(!root){ root=document.createElement("div"); root.id="formRoot"; document.body.appendChild(root);} root.classList.remove("hidden");
   root.innerHTML=`<div style="padding:60px;text-align:center;color:#64748b">Cargando formulario…</div>`;
   try{
-    const r=await fetch(FUNCTIONS_URL+"/public-form?token="+encodeURIComponent(token),{headers:{"apikey":SUPABASE_ANON_KEY}});
+    const r=await fetchConTimeout(FUNCTIONS_URL+"/public-form?token="+encodeURIComponent(token),{headers:{"apikey":SUPABASE_ANON_KEY}}, 30000);
     const j=await r.json();
     if(j.completed){ root.innerHTML=formClosedScreen(); return; }
     if(!j.ok){ root.innerHTML=`<div style="padding:60px;text-align:center">Formulario no encontrado o vencido.</div>`; return; }
@@ -4849,7 +4858,9 @@ async function renderClientFormCloud(token){
     DB.casos=DB.casos||[]; const ix=DB.casos.findIndex(x=>x.formToken===token);
     if(ix>=0)DB.casos[ix]=caso; else DB.casos.push(caso);
     paintForm(token,caso,"submitClientFormCloud");
-  }catch(e){ console.error("renderClientFormCloud",e); root.innerHTML=`<div style="padding:60px;text-align:center">No se pudo cargar el formulario.</div>`; }
+  }catch(e){ console.error("renderClientFormCloud",e);
+    root.innerHTML=`<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px"><div class="card" style="max-width:460px;text-align:center"><div class="card-b" style="padding:40px"><div style="font-size:40px">⏳</div><h2 style="color:var(--navy);margin:12px 0 8px">No pudimos cargar el formulario</h2><p style="color:var(--muted)">El servidor tardó en responder. Tocá <b>Reintentar</b>; si sigue, probá de nuevo en unos minutos.</p><button class="btn btn-primary" style="margin-top:14px" onclick="location.reload()">Reintentar</button></div></div></div>`;
+  }
 }
 function formClosedScreen(){
   return `<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg);padding:24px">
@@ -5269,7 +5280,7 @@ async function submitClientFormCloud(token){
   const casoCloud=(DB.casos||[]).find(x=>x.formToken===token)||{};
   const autoDocs = casoCloud.autoDocs!==false;
   if(autoDocs){ const errFirma=validarFirma(); if(errFirma){ toast(errFirma,"err"); return; } }
-  const subeDrive=async(tipo,nombre,b64)=>{ for(let i=0;i<3;i++){ try{ const rr=await fetch(FUNCTIONS_URL+"/drive-sync",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPABASE_ANON_KEY},body:JSON.stringify({formToken:token,action:"upload",tipo,nombre,mime:"application/pdf",base64:b64})}); const jj=await rr.json().catch(()=>({})); const ref=(jj&&(jj.link||jj.respaldo))||""; if(ref) return ref; }catch(e){ console.error("subeDrive",tipo,e); } await new Promise(r=>setTimeout(r,600*(i+1))); } return ""; };
+  const subeDrive=async(tipo,nombre,b64)=>{ for(let i=0;i<3;i++){ try{ const rr=await fetchConTimeout(FUNCTIONS_URL+"/drive-sync",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPABASE_ANON_KEY},body:JSON.stringify({formToken:token,action:"upload",tipo,nombre,mime:"application/pdf",base64:b64})}, 45000); const jj=await rr.json().catch(()=>({})); const ref=(jj&&(jj.link||jj.respaldo))||""; if(ref) return ref; }catch(e){ console.error("subeDrive",tipo,e); } await new Promise(r=>setTimeout(r,600*(i+1))); } return ""; };
   try{
     // ---------- Autogeneración de contrato + poder con firma electrónica ----------
     // IMPORTANTE (fix): capturar la firma y armar el caso con los datos del formulario ANTES de
@@ -5294,14 +5305,14 @@ async function submitClientFormCloud(token){
       docsPayload=[{tipo:"contrato",html:docs.contrato,hash:consent.contratoHash},{tipo:"carta_poder",html:docs.poder,hash:consent.poderHash}];
     }
     // ---------- POST del formulario (guarda datos + documentos ANTES de subir los adjuntos) ----------
-    const r=await fetch(FUNCTIONS_URL+"/public-form",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPABASE_ANON_KEY},body:JSON.stringify({token,cliente,cuenta,cuentasAfectadas,relato,adjuntos,consent,docs:docsPayload})});
+    const r=await fetchConTimeout(FUNCTIONS_URL+"/public-form",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPABASE_ANON_KEY},body:JSON.stringify({token,cliente,cuenta,cuentasAfectadas,relato,adjuntos,consent,docs:docsPayload})}, 60000);
     const j=await r.json();
-    if(!j.ok){ toast("No se pudo enviar el formulario","err"); return; }
+    if(!j.ok){ throw new Error("public-form respondió sin ok"); }
     // ---------- Subir los archivos del cliente: UNO POR UNO con REINTENTOS (B74) ----------
     // Antes se subían en paralelo (todos de golpe): bajo esa ráfaga muchos fallaban y se
     // PERDÍAN (ni Drive ni respaldo). Secuencial + 3 reintentos c/u asegura que cada archivo
     // quede guardado, y evita que las escrituras en paralelo se pisen el registro del adjunto.
-    const subeArchivo=async(job)=>{ try{ const b64=await fileToB64(job.file); const rr=await fetch(FUNCTIONS_URL+"/drive-sync",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPABASE_ANON_KEY},body:JSON.stringify({formToken:token,action:"upload",tipo:job.tipo,nombre:job.file.name,mime:job.file.type||"application/octet-stream",base64:b64})}); const jj=await rr.json().catch(()=>({})); return (rr.ok && !jj.error); }catch(e){ console.error("upload",job.tipo,e); return false; } };
+    const subeArchivo=async(job)=>{ try{ const b64=await fileToB64(job.file); const rr=await fetchConTimeout(FUNCTIONS_URL+"/drive-sync",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPABASE_ANON_KEY},body:JSON.stringify({formToken:token,action:"upload",tipo:job.tipo,nombre:job.file.name,mime:job.file.type||"application/octet-stream",base64:b64})}, 60000); const jj=await rr.json().catch(()=>({})); return (rr.ok && !jj.error); }catch(e){ console.error("upload",job.tipo,e); return false; } };
     let okCount=0; const fallidos=[];
     if(jobs.length){
       const spin=(hechos)=>`<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--grey-bg)"><div style="text-align:center;color:#64748b"><div style="font-size:32px">⏳</div><p style="margin-top:10px">Subiendo tus archivos… <b>${hechos}</b> de <b>${jobs.length}</b><br><span style="font-size:12px">No cierres esta ventana hasta que termine.</span></p></div></div>`;
@@ -5320,7 +5331,10 @@ async function submitClientFormCloud(token){
     else { formSuccess(); }
     // Aviso visible si algún archivo no se pudo subir (sobre cualquier pantalla de éxito).
     if(fallidos.length>0){ try{ _avisoAdjuntosFallidos(fallidos); }catch(e){} }
-  }catch(e){ console.error(e); toast("Error al enviar","err"); }
+  }catch(e){ console.error(e);
+    // No dejar al cliente colgado en el spinner: mostrar pantalla de error con reintento.
+    try{ document.getElementById("formRoot").innerHTML=`<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px"><div class="card" style="max-width:480px;text-align:center"><div class="card-b" style="padding:42px"><div style="font-size:42px">⚠️</div><h2 style="color:var(--navy);margin:12px 0 8px">No pudimos completar el envío</h2><p style="color:var(--muted)">El servidor tardó demasiado o hubo un problema de conexión. Por favor tocá <b>Reintentar</b>. Si el problema persiste, escribinos y lo resolvemos.</p><button class="btn btn-primary" style="margin-top:14px" onclick="location.reload()">Reintentar</button></div></div></div>`; }catch(_){ toast("Error al enviar","err"); }
+  }
 }
 // Banner visible cuando algún adjunto no pudo subirse (para que el cliente reenvíe y el estudio se entere).
 function _avisoAdjuntosFallidos(list){

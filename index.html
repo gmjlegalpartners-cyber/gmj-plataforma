@@ -477,7 +477,7 @@ function clientFormLink(token){
   if(CLIENT_FORM_BASE) return CLIENT_FORM_BASE.replace(/\/+$/,"") + "/" + token;
   return location.href.split("#")[0] + "#form=" + token;
 }
-const BUILD = "2026.12.10 · B86";
+const BUILD = "2026.12.15 · B88";
 // Envío automático de mail por Gmail (backend send-mail). En pausa por ahora:
 // el mail funciona en modo manual (descarga el PDF + abre el correo para adjuntar).
 const MAIL_AUTO_SEND = false;
@@ -750,6 +750,42 @@ function migrate(){
   if(normalizarGastosTodos()) changed=true;
   if(changed) save();
 }
+/* ===== B88: Cuentas / plataformas de acreditación (pagos y gastos). Cada cuenta tiene moneda fija. ===== */
+const CUENTAS_PAGO_DEFAULT=[
+  {id:"sant_naz_ars", nombre:"Santander Nazareno", moneda:"ARS", saldoInicial:0, activa:true},
+  {id:"sant_ivo_ars", nombre:"Santander Ivo",      moneda:"ARS", saldoInicial:0, activa:true},
+  {id:"efec_ars",     nombre:"Efectivo",           moneda:"ARS", saldoInicial:0, activa:true},
+  {id:"dad720",       nombre:"DAD720",             moneda:"ARS", saldoInicial:0, activa:true},
+  {id:"western",      nombre:"Western Unión",      moneda:"ARS", saldoInicial:0, activa:true},
+  {id:"sant_naz_usd", nombre:"Santander Nazareno", moneda:"USD", saldoInicial:0, activa:true},
+  {id:"sant_ivo_usd", nombre:"Santander Ivo",      moneda:"USD", saldoInicial:0, activa:true},
+  {id:"binance",      nombre:"Binance USDT",       moneda:"USD", saldoInicial:0, activa:true},
+  {id:"paypal_ivo",   nombre:"PayPal Ivo",         moneda:"USD", saldoInicial:0, activa:true},
+  {id:"ach_naz",      nombre:"ACH Nazareno",       moneda:"USD", saldoInicial:0, activa:true},
+  {id:"efec_usd",     nombre:"Efectivo",           moneda:"USD", saldoInicial:0, activa:true},
+  {id:"payoneer_naz", nombre:"Payoneer Nazareno",  moneda:"USD", saldoInicial:0, activa:true}
+];
+function cuentasPago(){ return (DB&&DB.config&&Array.isArray(DB.config.cuentasPago)&&DB.config.cuentasPago.length)?DB.config.cuentasPago:CUENTAS_PAGO_DEFAULT; }
+function cuentasPagoActivas(m){ return cuentasPago().filter(c=>c&&c.activa!==false&&(!m||c.moneda===m)); }
+function cuentaById(id){ if(!id) return null; return cuentasPago().find(c=>c.id===id)||null; }
+function esCuentaOtros(id){ return id==="__otros__"||String(id||"").indexOf("otros|")===0; }
+function otrosCuentaKey(det, m){ return "otros|"+String(det||"").trim().toLowerCase()+"|"+m; }
+// Etiqueta legible: "Santander Nazareno ($)" / "Otros · Mercado Pago (US$)"
+function cuentaEtiqueta(id, detalle, moneda){
+  if(esCuentaOtros(id)){
+    const parts=String(id||"").split("|");
+    const d=detalle||parts[1]||"";
+    const m=moneda||parts[2]||"";
+    return "Otros"+(d?(" · "+d):"")+(m?(" ("+(m==="USD"?"US$":"$")+")"):"");
+  }
+  const c=cuentaById(id); if(!c) return "";
+  return c.nombre+" ("+(c.moneda==="USD"?"US$":"$")+")";
+}
+// Moneda de una cuenta (fija o dinámica "Otros")
+function cuentaMoneda(id, detalleMon){
+  if(esCuentaOtros(id)){ const parts=String(id||"").split("|"); return detalleMon||parts[2]||""; }
+  const c=cuentaById(id); return c?c.moneda:"";
+}
 /* Convierte un pago a la moneda del caso.
    Convención de tipo de cambio: p.tc = pesos (ARS) por 1 USD. */
 function pagoEnMonedaCaso(p, casoMoneda){
@@ -824,9 +860,13 @@ function syncAdelanto(c){
   const aImp = enOtra ? (f.moneda==="USD" ? ade*Number(f.tcAdelanto) : ade/Number(f.tcAdelanto)) : ade;
   const aTc  = enOtra ? Number(f.tcAdelanto) : undefined;
   let p=c.pagos.find(x=>x.esAdelanto);
+  // B88: cuenta/estado del adelanto (si la cuenta elegida es de la moneda cobrada)
+  const aAcc=(cuentaMoneda(f.cuentaAdelanto,aMon)===aMon)?(f.cuentaAdelanto||""):"";
+  const aDet=f.cuentaDetalleAdelanto||""; const aEst=f.estadoAdelanto||"confirmado";
+  const aMedio=aAcc?cuentaEtiqueta(aAcc,aDet,aMon):"";
   if(ade>0){
-    if(p){ p.importe=aImp; p.moneda=aMon; p.tc=aTc; p.fecha=f.fechaAdelanto||p.fecha||todayISO(); p.medio=f.medioPago||p.medio; }
-    else { c.pagos.push({id:uid("p"),importe:aImp,moneda:aMon,tc:aTc,fecha:f.fechaAdelanto||todayISO(),medio:f.medioPago,obs:"Adelanto inicial",esAdelanto:true}); }
+    if(p){ p.importe=aImp; p.moneda=aMon; p.tc=aTc; p.fecha=f.fechaAdelanto||p.fecha||todayISO(); p.medio=aMedio||f.medioPago||p.medio; p.cuenta=aAcc; p.cuentaDetalle=aDet; p.estado=aEst; }
+    else { c.pagos.push({id:uid("p"),importe:aImp,moneda:aMon,tc:aTc,fecha:f.fechaAdelanto||todayISO(),medio:aMedio||f.medioPago,obs:"Adelanto inicial",esAdelanto:true,cuenta:aAcc,cuentaDetalle:aDet,estado:aEst}); }
   } else if(p){ c.pagos=c.pagos.filter(x=>!x.esAdelanto); }
 }
 function saldoDe(c){ const f=c.finanzas; return Math.max(Number(f.montoTotal||0)-Number(f.adelanto||0),0); }
@@ -839,9 +879,12 @@ function syncSaldo(c){
   const sImp = enOtra ? (f.moneda==="USD" ? saldo*Number(f.tcSaldo) : saldo/Number(f.tcSaldo)) : saldo;
   const sTc  = enOtra ? Number(f.tcSaldo) : undefined;
   let p=c.pagos.find(x=>x.esSaldo);
+  const sAcc=(cuentaMoneda(f.cuentaSaldo,sMon)===sMon)?(f.cuentaSaldo||""):"";
+  const sDet=f.cuentaDetalleSaldo||""; const sEst=f.estadoSaldo||"confirmado";
+  const sMedio=sAcc?cuentaEtiqueta(sAcc,sDet,sMon):"";
   if(f.saldoPagado && saldo>0){
-    if(p){ p.importe=sImp; p.moneda=sMon; p.tc=sTc; p.fecha=f.fechaSaldoPago||p.fecha||todayISO(); p.medio=f.medioSaldo||f.medioPago||p.medio; }
-    else { c.pagos.push({id:uid("p"),importe:sImp,moneda:sMon,tc:sTc,fecha:f.fechaSaldoPago||todayISO(),medio:f.medioSaldo||f.medioPago,obs:"Saldo / diferencia",esSaldo:true}); }
+    if(p){ p.importe=sImp; p.moneda=sMon; p.tc=sTc; p.fecha=f.fechaSaldoPago||p.fecha||todayISO(); p.medio=sMedio||f.medioSaldo||f.medioPago||p.medio; p.cuenta=sAcc; p.cuentaDetalle=sDet; p.estado=sEst; }
+    else { c.pagos.push({id:uid("p"),importe:sImp,moneda:sMon,tc:sTc,fecha:f.fechaSaldoPago||todayISO(),medio:sMedio||f.medioSaldo||f.medioPago,obs:"Saldo / diferencia",esSaldo:true,cuenta:sAcc,cuentaDetalle:sDet,estado:sEst}); }
   } else if(p){ c.pagos=c.pagos.filter(x=>!x.esSaldo); }
 }
 function recalcEstadoPago(c){ const f=c.finanzas; const cob=cobradoDe(c); const tot=Number(f.montoTotal||0);
@@ -899,7 +942,7 @@ async function cloudLoad(){
   window._cloudLoadRetries=0;
   const cfg = (st.data && st.data.data) || {};
   DB = {
-    config:{ estudio:cfg.estudio||{}, asistenteMail:cfg.asistenteMail||"", mediador:cfg.mediador||"", requeridos:cfg.requeridos||[], objeto:cfg.objeto||"", plantillas:cfg.plantillas||{}, etiquetas:(Array.isArray(cfg.etiquetas)&&cfg.etiquetas.length)?cfg.etiquetas:JSON.parse(JSON.stringify(ETIQUETAS_DEFAULT)), promptSintesis:cfg.promptSintesis||"", informeModeloGuia:cfg.informeModeloGuia||"", tycTexto:cfg.tycTexto||"", honMediador:cfg.honMediador||50000, calInvitados:(cfg.calInvitados!=null?cfg.calInvitados:"maria.gmele@gmj-abogados.com.ar"), kanbanEtapas:(Array.isArray(cfg.kanbanEtapas)&&cfg.kanbanEtapas.length)?cfg.kanbanEtapas:JSON.parse(JSON.stringify(KANBAN_ETAPAS_DEFAULT)) },
+    config:{ estudio:cfg.estudio||{}, asistenteMail:cfg.asistenteMail||"", mediador:cfg.mediador||"", requeridos:cfg.requeridos||[], objeto:cfg.objeto||"", plantillas:cfg.plantillas||{}, etiquetas:(Array.isArray(cfg.etiquetas)&&cfg.etiquetas.length)?cfg.etiquetas:JSON.parse(JSON.stringify(ETIQUETAS_DEFAULT)), promptSintesis:cfg.promptSintesis||"", informeModeloGuia:cfg.informeModeloGuia||"", tycTexto:cfg.tycTexto||"", honMediador:cfg.honMediador||50000, calInvitados:(cfg.calInvitados!=null?cfg.calInvitados:"maria.gmele@gmj-abogados.com.ar"), kanbanEtapas:(Array.isArray(cfg.kanbanEtapas)&&cfg.kanbanEtapas.length)?cfg.kanbanEtapas:JSON.parse(JSON.stringify(KANBAN_ETAPAS_DEFAULT)), cuentasPago:(Array.isArray(cfg.cuentasPago)&&cfg.cuentasPago.length)?cfg.cuentasPago:JSON.parse(JSON.stringify(CUENTAS_PAGO_DEFAULT)) },
     abogados: cfg.abogados||[],
     usuarios: (profs.data||[]).map(p=>({id:p.id,nombre:p.nombre,rol:p.rol})),
     casos: [],
@@ -935,7 +978,7 @@ let _saveTimer=null;
 // Sólo escribimos la fila "settings" cuando la config realmente cambió en ESTA sesión.
 // Así, guardar un caso no pisa los modelos/config que editó otro usuario.
 let _cfgSig="";
-function cfgPayload(){ return { estudio:DB.config.estudio, asistenteMail:DB.config.asistenteMail, mediador:DB.config.mediador, requeridos:DB.config.requeridos, objeto:DB.config.objeto, plantillas:DB.config.plantillas||{}, etiquetas:DB.config.etiquetas||[], abogados:DB.abogados, counter:DB.counter, promptSintesis:DB.config.promptSintesis||"", informeModeloGuia:DB.config.informeModeloGuia||"", tycTexto:DB.config.tycTexto||"", honMediador:DB.config.honMediador||50000, calInvitados:(DB.config.calInvitados!=null?DB.config.calInvitados:""), kanbanEtapas:(Array.isArray(DB.config.kanbanEtapas)&&DB.config.kanbanEtapas.length)?DB.config.kanbanEtapas:[] }; }
+function cfgPayload(){ return { estudio:DB.config.estudio, asistenteMail:DB.config.asistenteMail, mediador:DB.config.mediador, requeridos:DB.config.requeridos, objeto:DB.config.objeto, plantillas:DB.config.plantillas||{}, etiquetas:DB.config.etiquetas||[], abogados:DB.abogados, counter:DB.counter, promptSintesis:DB.config.promptSintesis||"", informeModeloGuia:DB.config.informeModeloGuia||"", tycTexto:DB.config.tycTexto||"", honMediador:DB.config.honMediador||50000, calInvitados:(DB.config.calInvitados!=null?DB.config.calInvitados:""), kanbanEtapas:(Array.isArray(DB.config.kanbanEtapas)&&DB.config.kanbanEtapas.length)?DB.config.kanbanEtapas:[], cuentasPago:(Array.isArray(DB.config.cuentasPago)&&DB.config.cuentasPago.length)?DB.config.cuentasPago:[] }; }
 function cfgSignature(){ try{ return JSON.stringify(cfgPayload()); }catch(e){ return "x"+Date.now(); } }
 function cloudSave(){ if(!sb) return; if(_saveTimer) clearTimeout(_saveTimer); _saveTimer=setTimeout(doCloudSave,350); }
 async function doCloudSave(){
@@ -1239,7 +1282,7 @@ function _normCasoRow(row, ex){
 // Reconstruye DB.config/abogados/counter desde la fila settings (sin tocar el resto).
 function _applyConfigCfg(cfg){
   cfg=cfg||{};
-  DB.config = { estudio:cfg.estudio||{}, asistenteMail:cfg.asistenteMail||"", mediador:cfg.mediador||"", requeridos:cfg.requeridos||[], objeto:cfg.objeto||"", plantillas:cfg.plantillas||{}, etiquetas:(Array.isArray(cfg.etiquetas)&&cfg.etiquetas.length)?cfg.etiquetas:JSON.parse(JSON.stringify(ETIQUETAS_DEFAULT)), promptSintesis:cfg.promptSintesis||"", informeModeloGuia:cfg.informeModeloGuia||"", tycTexto:cfg.tycTexto||"", honMediador:cfg.honMediador||50000, calInvitados:(cfg.calInvitados!=null?cfg.calInvitados:"maria.gmele@gmj-abogados.com.ar"), kanbanEtapas:(Array.isArray(cfg.kanbanEtapas)&&cfg.kanbanEtapas.length)?cfg.kanbanEtapas:JSON.parse(JSON.stringify(KANBAN_ETAPAS_DEFAULT)) };
+  DB.config = { estudio:cfg.estudio||{}, asistenteMail:cfg.asistenteMail||"", mediador:cfg.mediador||"", requeridos:cfg.requeridos||[], objeto:cfg.objeto||"", plantillas:cfg.plantillas||{}, etiquetas:(Array.isArray(cfg.etiquetas)&&cfg.etiquetas.length)?cfg.etiquetas:JSON.parse(JSON.stringify(ETIQUETAS_DEFAULT)), promptSintesis:cfg.promptSintesis||"", informeModeloGuia:cfg.informeModeloGuia||"", tycTexto:cfg.tycTexto||"", honMediador:cfg.honMediador||50000, calInvitados:(cfg.calInvitados!=null?cfg.calInvitados:"maria.gmele@gmj-abogados.com.ar"), kanbanEtapas:(Array.isArray(cfg.kanbanEtapas)&&cfg.kanbanEtapas.length)?cfg.kanbanEtapas:JSON.parse(JSON.stringify(KANBAN_ETAPAS_DEFAULT)), cuentasPago:(Array.isArray(cfg.cuentasPago)&&cfg.cuentasPago.length)?cfg.cuentasPago:JSON.parse(JSON.stringify(CUENTAS_PAGO_DEFAULT)) };
   DB.abogados = cfg.abogados||[];
   DB.counter = cfg.counter||0;
   try{ _cfgSig = cfgSignature(); }catch(e){}
@@ -3732,15 +3775,17 @@ function editGasto(id){
   const g=CURRENT.gastos.find(x=>x.id===id);
   modal({title:"Editar gasto", size:"sm", body:`
     ${inp("ge_nom","Nombre del gasto",g.nombre)}
-    <div class="frow fr2">${sel("ge_est","Estado",["pendiente","abonado","no corresponde"],g.estado)}${sel("ge_mon","Moneda",["ARS","USD"],g.moneda)}</div>
+    <div class="frow fr2">${sel("ge_est","Estado",["pendiente","abonado","no corresponde"],g.estado)}<div class="field"><label>Moneda</label><select id="ge_mon" onchange="refillCuentaSel('geg',this.value)"><option ${g.moneda==="ARS"?"selected":""}>ARS</option><option ${g.moneda==="USD"?"selected":""}>USD</option></select></div></div>
     <div class="frow fr2">${inp("ge_imp","Importe",g.importe,"number")}${inp("ge_fec","Fecha de pago",g.fecha,"date")}</div>
-    ${inp("ge_med","Medio de pago",g.medio)}
+    ${cuentaSelectorHtml("geg", g.moneda||"ARS", g.cuenta||"", g.cuentaDetalle||"", null, "Sale de (de qué cuenta salió)", true)}
     ${inp("ge_obs","Observaciones",g.obs)}
     ${(DB.cambios&&DB.cambios.length)?`<div class="field"><label>Financiado por un cambio de divisa (opcional)</label><select id="ge_cambio"><option value="">— Ninguno —</option>${DB.cambios.map(x=>`<option value="${x.id}" ${g.cambioId===x.id?'selected':''}>${fdate(x.fecha)} · ${money(x.monto_origen,x.moneda_origen)}→${money(x.monto_destino,x.moneda_destino)}${x.motivo?' · '+esc(x.motivo):''}</option>`).join("")}</select><div class="hint">Indica de qué cambio de USD provino el dinero usado para pagar este gasto.</div></div>`:''}
     <div class="fileinput" style="margin-top:6px">📎 Adjuntar comprobante (en versión instalada)</div>`,
     footer:`<button class="btn btn-danger" onclick="delGasto('${id}')">Eliminar</button><div style="flex:1"></div><button class="btn btn-ghost" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="saveGasto('${id}')">Guardar</button>`});
 }
-function saveGasto(id){ const g=CURRENT.gastos.find(x=>x.id===id); g.nombre=val("ge_nom"); g.estado=val("ge_est"); g.moneda=val("ge_mon"); g.importe=val("ge_imp"); g.fecha=val("ge_fec"); g.medio=val("ge_med"); g.obs=val("ge_obs"); if(document.getElementById("ge_cambio"))g.cambioId=val("ge_cambio")||""; save(); closeModal(); toast("Gasto guardado"); renderCaso(); }
+function saveGasto(id){ const g=CURRENT.gastos.find(x=>x.id===id); g.nombre=val("ge_nom"); g.estado=val("ge_est"); g.moneda=val("ge_mon"); g.importe=val("ge_imp"); g.fecha=val("ge_fec"); g.obs=val("ge_obs");
+  const cug=readCuentaSel("geg", g.moneda); if(cug.error){ toast(cug.error,"err"); return; } g.cuenta=cug.cuenta; g.cuentaDetalle=cug.cuentaDetalle; g.medio=cug.medio;
+  if(document.getElementById("ge_cambio"))g.cambioId=val("ge_cambio")||""; save(); closeModal(); toast("Gasto guardado"); renderCaso(); }
 function delGasto(id){ CURRENT.gastos=CURRENT.gastos.filter(x=>x.id!==id); save(); closeModal(); renderCaso(); }
 
 /* ---------- TAB: FINANZAS (socios) ---------- */
@@ -3765,7 +3810,8 @@ function tabFinanzas(c){
       ? (Number(p.tc||0)>0 ? `${money(equiv,f.moneda)}<br><small style="color:var(--muted)">TC ${Number(p.tc).toLocaleString("es-AR")}</small>` : `<small style="color:var(--red)">falta TC</small>`)
       : `<small style="color:var(--muted)">—</small>`;
     const tipo = p.esAdelanto?'<span class="badge b-blue" style="font-size:10px">Adelanto</span> ':p.esSaldo?'<span class="badge b-gold" style="font-size:10px">Saldo</span> ':'';
-    return `<tr><td>${fdate(p.fecha)}</td><td>${money(p.importe,p.moneda)}</td><td>${equivCell}</td><td>${esc(p.medio||"—")}</td><td>${tipo}${esc(p.obs||"")}</td><td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" onclick="editPago('${p.id}')" title="Editar pago">✎</button><button class="btn btn-ghost btn-sm" onclick="delPago('${p.id}')" title="Eliminar">✕</button></td></tr>`;
+    const pend = p.estado==="pendiente"?'<span class="badge b-amber" style="font-size:10px">⏳ Pendiente</span> ':'';
+    return `<tr><td>${fdate(p.fecha)}</td><td>${money(p.importe,p.moneda)}</td><td>${equivCell}</td><td>${esc(p.medio||"—")}</td><td>${pend}${tipo}${esc(p.obs||"")}</td><td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" onclick="editPago('${p.id}')" title="Editar pago">✎</button><button class="btn btn-ghost btn-sm" onclick="delPago('${p.id}')" title="Eliminar">✕</button></td></tr>`;
   }).join("")||`<tr><td colspan="6" class="empty">Sin pagos registrados</td></tr>`;
   return `<div class="grid g4" style="margin-bottom:18px">
     <div class="stat gold"><div class="lab">Monto total</div><div class="val">${money(f.montoTotal,f.moneda)}</div></div>
@@ -3789,6 +3835,7 @@ function tabFinanzas(c){
       ${usaCuotas(f) ? cuotasEditorHtml(f) : `
       <div class="frow fr2"><div class="field"><label>Adelanto abonado</label><input id="fi_adel" type="number" value="${esc(f.adelanto)}" oninput="finAdelRecalc()"><div class="hint">En la moneda del precio. Si se cobró en pesos, indicá la moneda y el TC abajo.</div></div><div class="field"><label>Saldo pendiente (automático)</label><input id="fi_saldo" value="${esc(f.saldo)}" disabled style="background:var(--grey-bg);color:var(--muted)"><div class="hint">Monto total − adelanto. Para marcarlo pagado usá el <b>Plan de pagos</b> abajo.</div></div></div>
       <div class="frow fr2"><div class="field"><label>Moneda en que se cobró el adelanto</label><select id="fi_adelMon" onchange="finAdelRecalc()"><option ${aMon==="USD"?"selected":""}>USD</option><option ${aMon==="ARS"?"selected":""}>ARS</option></select></div><div class="field" id="fi_adelTcBox" style="${aDistinta?'':'display:none'}"><label>Tipo de cambio (ARS por 1 USD)</label><input id="fi_adelTc" type="number" value="${esc(aTc)}" oninput="finAdelRecalc()"><div class="hint">Se cobró ≈ <b id="fi_adelEquiv">${aEquivIni}</b></div></div></div>
+      <div style="border:1px dashed var(--line2);border-radius:9px;padding:10px 12px;margin-bottom:10px;background:var(--grey-bg)"><div class="hint" style="margin:0 0 6px"><b>Acreditación del adelanto</b> — dónde entró la plata (para el tablero de liquidez)</div>${cuentaSelectorHtml("fia", aMon, f.cuentaAdelanto||"", f.cuentaDetalleAdelanto||"", f.estadoAdelanto||"confirmado")}</div>
       <div class="frow fr2">${inp("fi_fadel","Fecha pago adelanto",f.fechaAdelanto,"date")}${inp("fi_fsaldo","Fecha prevista saldo",f.fechaSaldo,"date")}</div>`}
       <div style="margin:2px 0 12px">${usaCuotas(f)
         ? `<button type="button" class="btn btn-ghost btn-sm" onclick="toggleModoCuotas(false)">← Volver a adelanto + saldo (2 pagos)</button>`
@@ -3871,10 +3918,11 @@ function marcarSaldoPagado(){ const c=CURRENT,f=c.finanzas; const saldo=saldoDe(
     <div id="sp_tcbox" style="display:none">
       <div class="frow fr2">${inp("sp_tc",`Tipo de cambio (ARS por 1 USD)`,"","number")}<div class="field"><label>Equivale a recibir</label><div id="sp_equiv" style="padding:9px 12px;border:1px solid var(--line2);border-radius:8px;background:var(--grey-bg);font-weight:600">—</div></div></div>
     </div>
-    <div class="frow fr2">${inp("sp_fec","Fecha del pago",todayISO(),"date")}${inp("sp_med","Medio de pago",f.medioPago||"")}</div>
-    ${inp("sp_obs","Observaciones (opcional)","")}`,
+    ${cuentaSelectorHtml("sps", f.moneda, f.cuentaSaldo||"", f.cuentaDetalleSaldo||"", f.estadoSaldo||"confirmado")}
+    <div class="frow fr2">${inp("sp_fec","Fecha del pago",todayISO(),"date")}${inp("sp_obs","Observaciones (opcional)","")}</div>`,
     footer:`<button class="btn btn-ghost" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="confirmSaldoPagado()">Confirmar pago del saldo</button>`});
   const rec=()=>{ const mon=val("sp_mon"), box=document.getElementById("sp_tcbox");
+    refillCuentaSel("sps", mon);
     if(mon!==f.moneda){ box.style.display="block"; const tc=Number(val("sp_tc")||0);
       // saldo está en la moneda del caso; si se cobró en la otra, importe = saldo * (o /) TC
       let recibe="—"; if(tc>0){ recibe = f.moneda==="USD" ? money(saldo*tc,"ARS") : money(saldo/tc,"USD"); }
@@ -3884,9 +3932,11 @@ function marcarSaldoPagado(){ const c=CURRENT,f=c.finanzas; const saldo=saldoDe(
   rec();
 }
 function confirmSaldoPagado(){ const c=CURRENT,f=c.finanzas; const saldo=saldoDe(c); const mon=val("sp_mon");
+  const cus=readCuentaSel("sps", mon); if(cus.error){ toast(cus.error,"err"); return; }
   if(mon!==f.moneda){ const tc=Number(val("sp_tc")||0); if(!(tc>0)){ toast("Cargá el tipo de cambio para registrar el saldo en "+mon,"err"); return; } f.monedaSaldo=mon; f.tcSaldo=tc; }
   else { f.monedaSaldo=""; f.tcSaldo=""; }
-  f.saldoPagado=true; f.fechaSaldoPago=val("sp_fec"); f.medioSaldo=val("sp_med");
+  f.saldoPagado=true; f.fechaSaldoPago=val("sp_fec"); f.medioSaldo=cus.medio||val("sp_med");
+  f.cuentaSaldo=cus.cuenta; f.cuentaDetalleSaldo=cus.cuentaDetalle; f.estadoSaldo=cus.estado;
   syncSaldo(c); recalcEstadoPago(c);
   const tot=Number(f.montoTotal||0); if(f.estadoCobro!=='vencido') f.estadoCobro = (tot>0 && cobradoDe(c)>=tot)?'cobrado_completo':'cobro_parcial';
   const det = f.monedaSaldo ? `${money(f.moneda==="USD"?saldo*f.tcSaldo:saldo/f.tcSaldo, f.monedaSaldo)} · TC ${Number(f.tcSaldo).toLocaleString("es-AR")} · ≈ ${money(saldo,f.moneda)}` : money(saldo,f.moneda);
@@ -3905,6 +3955,7 @@ function finAdelRecalc(){
   const caseMon=val("fi_mon"), box=document.getElementById("fi_adelTcBox");
   if(!box) return;
   const aMon=val("fi_adelMon");
+  refillCuentaSel("fia", aMon);
   if(aMon!==caseMon){ box.style.display="";
     const tc=Number(val("fi_adelTc")||0), ade=Number(val("fi_adel")||0);
     let rec="—"; if(tc>0 && ade>0){ rec = caseMon==="USD" ? money(ade*tc,"ARS") : money(ade/tc,"USD"); }
@@ -3990,11 +4041,42 @@ function saveFinanzas(){ const c=CURRENT, f=c.finanzas;
   const aMon=val("fi_adelMon");
   if(aMon && aMon!==f.moneda){ const aTc=Number(val("fi_adelTc")||0); if(Number(f.adelanto)>0 && !(aTc>0)){ toast("Cargá el tipo de cambio del adelanto cobrado en "+aMon,"err"); return; } f.monedaAdelanto=aMon; f.tcAdelanto=val("fi_adelTc"); }
   else { f.monedaAdelanto=""; f.tcAdelanto=""; }
+  // B88: cuenta donde se acreditó el adelanto
+  const cua=readCuentaSel("fia", aMon); if(cua.error){ toast(cua.error,"err"); return; }
+  f.cuentaAdelanto=cua.cuenta; f.cuentaDetalleAdelanto=cua.cuentaDetalle; f.estadoAdelanto=cua.estado;
   const tot=Number(f.montoTotal||0), ade=Number(f.adelanto||0);
   f.saldo = f.montoTotal===""?"":Math.max(tot-ade,0);
   syncAdelanto(c); syncSaldo(c); recalcEstadoPago(c);
   finLog(c,"Condiciones económicas actualizadas",`total: ${money(f.montoTotal,f.moneda)} · adelanto: ${money(f.adelanto,f.moneda)} · saldo: ${money(f.saldo,f.moneda)}`);
   logAction(c,"Finanzas actualizadas"); save(); toast("Finanzas guardadas"); renderCaso(); }
+// ===== B88: selector reutilizable de CUENTA (acreditado en) + estado + detalle Otros =====
+function optsCuentaFor(m, selId){
+  const list=cuentasPagoActivas(m);
+  let h=list.map(c=>`<option value="${c.id}" ${c.id===selId?'selected':''}>${esc(c.nombre)} · ${c.moneda==="USD"?"US$":"$"}</option>`).join("");
+  h+=`<option value="__otros__" ${esCuentaOtros(selId)?'selected':''}>➕ Otros (especificar)…</option>`;
+  return h;
+}
+function cuentaSelectorHtml(prefix, moneda, selId, detalle, estado, labelAcc, sinEstado){
+  const det = esCuentaOtros(selId)?(detalle||String(selId).split("|")[1]||""):(detalle||"");
+  const isOtros = esCuentaOtros(selId); estado=estado||"confirmado";
+  const lab=labelAcc||"Acreditado en";
+  const estadoHtml = sinEstado ? "" : `<div class="field"><label>Estado del pago</label>
+      <select id="${prefix}_estado"><option value="confirmado" ${estado!=="pendiente"?'selected':''}>✓ Confirmado (entra al disponible)</option><option value="pendiente" ${estado==="pendiente"?'selected':''}>⏳ Pendiente (a confirmar)</option></select></div>`;
+  return `<div class="field"><label>${lab} <span class="req">*</span></label>
+      <select id="${prefix}_cta" onchange="onCuentaSel('${prefix}')">${optsCuentaFor(moneda, selId)}</select></div>
+    <div class="field" id="${prefix}_detbox" style="${isOtros?'':'display:none'}"><label>Detalle (OTROS) <span class="req">*</span></label>
+      <input id="${prefix}_det" type="text" value="${esc(det)}" placeholder="Ej: Mercado Pago"><div class="hint">Queda visible en el detalle y en el tablero.</div></div>
+    ${estadoHtml}`;
+}
+function onCuentaSel(prefix){ const sel=document.getElementById(prefix+"_cta"); const box=document.getElementById(prefix+"_detbox"); if(sel&&box) box.style.display=esCuentaOtros(sel.value)?'':'none'; }
+function refillCuentaSel(prefix, moneda){ const sel=document.getElementById(prefix+"_cta"); if(!sel) return; const prev=sel.value; const keep=(cuentaById(prev)&&cuentaById(prev).moneda===moneda)?prev:(esCuentaOtros(prev)?"__otros__":""); sel.innerHTML=optsCuentaFor(moneda, keep); onCuentaSel(prefix); }
+function readCuentaSel(prefix, moneda){
+  const sel=document.getElementById(prefix+"_cta"); if(!sel) return {cuenta:"",cuentaDetalle:"",estado:"confirmado",medio:""};
+  const estado=(document.getElementById(prefix+"_estado")||{}).value||"confirmado";
+  let cuenta=sel.value, detalle="";
+  if(esCuentaOtros(cuenta)){ detalle=(val(prefix+"_det")||"").trim(); if(!detalle) return {error:"Poné el detalle para la opción Otros."}; cuenta=otrosCuentaKey(detalle, moneda); }
+  return {cuenta, cuentaDetalle:detalle, estado, medio:cuentaEtiqueta(cuenta, detalle, moneda)};
+}
 function addPago(){
   const fm=CURRENT.finanzas.moneda;
   modal({title:"Registrar pago", size:"sm", body:`
@@ -4003,11 +4085,12 @@ function addPago(){
       <div class="frow fr2">${inp("pa_tc","Tipo de cambio (ARS por 1 USD)","","number")}<div class="field"><label>Equivale a</label><div id="pa_equiv" style="padding:9px 12px;border:1px solid var(--line2);border-radius:8px;background:var(--grey-bg);font-weight:600">—</div></div></div>
       <div class="hint" style="margin:-4px 0 8px">El precio del caso está en <b>${fm}</b>. Cargá el TC del día y el sistema imputa el equivalente al total pactado.</div>
     </div>
-    <div class="frow fr2">${inp("pa_fec","Fecha",todayISO(),"date")}${inp("pa_med","Medio de pago",CURRENT.finanzas.medioPago)}</div>
-    ${inp("pa_obs","Observaciones","")}`,
+    ${cuentaSelectorHtml("pa", fm, "", "", "confirmado")}
+    <div class="frow fr2">${inp("pa_fec","Fecha",todayISO(),"date")}${inp("pa_obs","Observaciones","")}</div>`,
     footer:`<button class="btn btn-ghost" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="savePago()">Registrar</button>`});
   const recompute=()=>{
     const fmon=CURRENT.finanzas.moneda, mon=val("pa_mon"), box=document.getElementById("pa_tcbox");
+    refillCuentaSel("pa", mon);
     if(mon!==fmon){ box.style.display="block";
       const eq=pagoEnMonedaCaso({importe:val("pa_imp"),moneda:mon,tc:val("pa_tc")},fmon);
       document.getElementById("pa_equiv").textContent = (Number(val("pa_tc"))>0 && Number(val("pa_imp"))>0)?money(eq,fmon):"—";
@@ -4017,11 +4100,12 @@ function addPago(){
   recompute();
 }
 function savePago(){ const imp=val("pa_imp"),mon=val("pa_mon"),fmon=CURRENT.finanzas.moneda;
-  const p={id:uid("p"),importe:imp,moneda:mon,fecha:val("pa_fec"),medio:val("pa_med"),obs:val("pa_obs")};
+  const cu=readCuentaSel("pa", mon); if(cu.error){ toast(cu.error,"err"); return; }
+  const p={id:uid("p"),importe:imp,moneda:mon,fecha:val("pa_fec"),medio:cu.medio,obs:val("pa_obs"),cuenta:cu.cuenta,cuentaDetalle:cu.cuentaDetalle,estado:cu.estado};
   if(mon!==fmon){ const tc=val("pa_tc"); if(!(Number(tc)>0)){ toast("Cargá el tipo de cambio para imputar el pago en "+mon,"err"); return; } p.tc=tc; }
   CURRENT.pagos.push(p); recalcEstadoPago(CURRENT);
-  const detalle=money(imp,mon)+(mon!==fmon?` · TC ${Number(p.tc).toLocaleString("es-AR")} · ≈ ${money(pagoEnMonedaCaso(p,fmon),fmon)}`:'')+(val("pa_med")?` · ${val("pa_med")}`:'');
-  finLog(CURRENT,"Pago recibido",detalle); logAction(CURRENT,"Pago registrado: "+money(imp,mon)); save(); closeModal(); toast("Pago registrado"); renderCaso(); }
+  const detalle=money(imp,mon)+(mon!==fmon?` · TC ${Number(p.tc).toLocaleString("es-AR")} · ≈ ${money(pagoEnMonedaCaso(p,fmon),fmon)}`:'')+(cu.medio?` · ${cu.medio}`:'')+(cu.estado==="pendiente"?" · PENDIENTE":"");
+  finLog(CURRENT,"Pago "+(cu.estado==="pendiente"?"registrado (pendiente)":"recibido"),detalle); logAction(CURRENT,"Pago registrado: "+money(imp,mon)); save(); closeModal(); toast(cu.estado==="pendiente"?"Pago registrado como pendiente":"Pago registrado"); renderCaso(); }
 function delPago(id){ const p=(CURRENT.pagos||[]).find(x=>x.id===id); CURRENT.pagos=CURRENT.pagos.filter(x=>x.id!==id); if(p){ if(p.esSaldo)CURRENT.finanzas.saldoPagado=false; if(p.esAdelanto)CURRENT.finanzas.adelanto=""; finLog(CURRENT,"Pago eliminado",money(p.importe,p.moneda)); } recalcEstadoPago(CURRENT); save(); renderCaso(); }
 function editPago(id){
   const p=(CURRENT.pagos||[]).find(x=>x.id===id); if(!p){ toast("Pago no encontrado","err"); return; }
@@ -4032,11 +4116,12 @@ function editPago(id){
       <div class="frow fr2">${inp("pe_tc","Tipo de cambio (ARS por 1 USD)",p.tc||"","number")}<div class="field"><label>Equivale a</label><div id="pe_equiv" style="padding:9px 12px;border:1px solid var(--line2);border-radius:8px;background:var(--grey-bg);font-weight:600">—</div></div></div>
       <div class="hint" style="margin:-4px 0 8px">El precio del caso está en <b>${fm}</b>.</div>
     </div>
-    <div class="frow fr2">${inp("pe_fec","Fecha",p.fecha,"date")}${inp("pe_med","Medio de pago",p.medio||"")}</div>
-    ${inp("pe_obs","Observaciones",p.obs||"")}
+    ${cuentaSelectorHtml("pe", p.moneda||fm, p.cuenta||"", p.cuentaDetalle||"", p.estado||"confirmado")}
+    <div class="frow fr2">${inp("pe_fec","Fecha",p.fecha,"date")}${inp("pe_obs","Observaciones",p.obs||"")}</div>
     ${(p.esAdelanto||p.esSaldo)?`<div class="alert alert-info"><span>ℹ️</span><div>Es el <b>${tipo.toLowerCase()}</b>. Al guardar se ajustan automáticamente las condiciones del caso para que el saldo cuadre.</div></div>`:''}`,
     footer:`<button class="btn btn-ghost" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="savePagoEdit('${id}')">Guardar cambios</button>`});
   const rec=()=>{ const mon=val("pe_mon"), box=document.getElementById("pe_tcbox");
+    refillCuentaSel("pe", mon);
     if(mon!==fm){ box.style.display="";
       const eq=pagoEnMonedaCaso({importe:val("pe_imp"),moneda:mon,tc:val("pe_tc")},fm);
       document.getElementById("pe_equiv").textContent=(Number(val("pe_tc"))>0&&Number(val("pe_imp"))>0)?money(eq,fm):"—";
@@ -4047,11 +4132,12 @@ function editPago(id){
 function savePagoEdit(id){
   const c=CURRENT, f=c.finanzas, p=(c.pagos||[]).find(x=>x.id===id); if(!p) return;
   const imp=val("pe_imp"), mon=val("pe_mon"), fm=f.moneda;
+  const cu=readCuentaSel("pe", mon); if(cu.error){ toast(cu.error,"err"); return; }
   if(mon!==fm){ const tc=val("pe_tc"); if(!(Number(tc)>0)){ toast("Cargá el tipo de cambio para imputar el pago en "+mon,"err"); return; } p.tc=tc; } else { delete p.tc; }
-  p.importe=imp; p.moneda=mon; p.fecha=val("pe_fec"); p.medio=val("pe_med"); p.obs=val("pe_obs");
+  p.importe=imp; p.moneda=mon; p.fecha=val("pe_fec"); p.obs=val("pe_obs"); p.cuenta=cu.cuenta; p.cuentaDetalle=cu.cuentaDetalle; p.estado=cu.estado; p.medio=cu.medio;
   // mantener coherente el caso si es adelanto o saldo
-  if(p.esAdelanto){ const equiv=pagoEnMonedaCaso(p,fm); f.adelanto=equiv; f.fechaAdelanto=p.fecha; f.medioPago=p.medio||f.medioPago; f.monedaAdelanto=(mon!==fm?mon:""); f.tcAdelanto=(mon!==fm?p.tc:""); const tot=Number(f.montoTotal||0); f.saldo=f.montoTotal===""?"":Math.max(tot-Number(f.adelanto||0),0); }
-  if(p.esSaldo){ f.saldoPagado=true; f.fechaSaldoPago=p.fecha; f.medioSaldo=p.medio; f.monedaSaldo=(mon!==fm?mon:""); f.tcSaldo=(mon!==fm?p.tc:""); }
+  if(p.esAdelanto){ const equiv=pagoEnMonedaCaso(p,fm); f.adelanto=equiv; f.fechaAdelanto=p.fecha; f.medioPago=p.medio||f.medioPago; f.monedaAdelanto=(mon!==fm?mon:""); f.tcAdelanto=(mon!==fm?p.tc:""); const tot=Number(f.montoTotal||0); f.saldo=f.montoTotal===""?"":Math.max(tot-Number(f.adelanto||0),0); f.cuentaAdelanto=p.cuenta; f.cuentaDetalleAdelanto=p.cuentaDetalle; f.estadoAdelanto=p.estado; }
+  if(p.esSaldo){ f.saldoPagado=true; f.fechaSaldoPago=p.fecha; f.medioSaldo=p.medio; f.monedaSaldo=(mon!==fm?mon:""); f.tcSaldo=(mon!==fm?p.tc:""); f.cuentaSaldo=p.cuenta; f.cuentaDetalleSaldo=p.cuentaDetalle; f.estadoSaldo=p.estado; }
   recalcEstadoPago(c);
   finLog(c,"Pago editado",money(imp,mon)+(mon!==fm?` · TC ${Number(p.tc).toLocaleString("es-AR")} · ≈ ${money(pagoEnMonedaCaso(p,fm),fm)}`:''));
   save(); closeModal(); toast("Pago actualizado"); renderCaso();
@@ -5674,8 +5760,9 @@ function gastoGenModal(id){
   modal({title:editing?"Editar movimiento":"Registrar gasto / movimiento mensual", size:"", body:`
     <div class="frow fr2">${catSel}${socioSel}</div>
     ${inp("gg_concepto","Concepto (ej: alquiler, sueldo Juan, licencia Office)",g.concepto||"")}
-    <div class="frow fr3">${inp("gg_fecha","Fecha",g.fecha||"","date")}${sel("gg_mon","Moneda",["ARS","USD"],g.moneda||"ARS")}${inp("gg_imp","Importe",g.importe||"","number")}</div>
-    <div class="frow fr2">${sel("gg_est","Estado",["abonado","pendiente"],g.estado||"abonado")}${inp("gg_medio","Medio de pago",g.medio||"")}</div>
+    <div class="frow fr3">${inp("gg_fecha","Fecha",g.fecha||"","date")}<div class="field"><label>Moneda</label><select id="gg_mon" onchange="refillCuentaSel('ggg',this.value)"><option ${(g.moneda||"ARS")==="ARS"?"selected":""}>ARS</option><option ${g.moneda==="USD"?"selected":""}>USD</option></select></div>${inp("gg_imp","Importe",g.importe||"","number")}</div>
+    ${sel("gg_est","Estado",["abonado","pendiente"],g.estado||"abonado")}
+    ${cuentaSelectorHtml("ggg", g.moneda||"ARS", g.cuenta||"", g.cuenta_detalle||"", null, "Cuenta (de dónde sale / a dónde entra)", true)}
     ${cambioSel}
     <div class="field"><label>Observaciones</label><textarea id="gg_obs" rows="2">${esc(g.obs||'')}</textarea></div>
     <div class="alert alert-info" id="gg_hintBox"><span id="gg_hintIco">🏢</span><div id="gg_hintTxt">Movimiento del estudio no asociado a un caso. Si está <b>abonado</b>, se descuenta de la caja disponible.</div></div>`,
@@ -5693,7 +5780,8 @@ async function saveGastoGen(id){
   const base=id?(DB.gastosGen||[]).find(x=>x.id===id):{id:newTareaId(),usuario:SESSION.id,created_at:new Date().toISOString()};
   const categoria=document.getElementById("gg_cat")?val("gg_cat"):(base.categoria||"operativo");
   const socio=(categoria==="adelanto_socio"&&document.getElementById("gg_socio"))?val("gg_socio"):"";
-  Object.assign(base,{concepto:conc,categoria,socio,fecha:val("gg_fecha")||null,moneda:val("gg_mon"),importe:Number(val("gg_imp")||0),estado:val("gg_est"),medio:val("gg_medio"),cambio_id:(document.getElementById("gg_cambio")?val("gg_cambio"):"")||null,obs:val("gg_obs")});
+  const cugg=readCuentaSel("ggg", val("gg_mon")); if(cugg.error){ toast(cugg.error,"err"); return; }
+  Object.assign(base,{concepto:conc,categoria,socio,fecha:val("gg_fecha")||null,moneda:val("gg_mon"),importe:Number(val("gg_imp")||0),estado:val("gg_est"),medio:cugg.medio,cuenta:cugg.cuenta||null,cuenta_detalle:cugg.cuentaDetalle||null,cambio_id:(document.getElementById("gg_cambio")?val("gg_cambio"):"")||null,obs:val("gg_obs")});
   const r=await gastoGenUpsert(base,isNew);
   if(r){ DB.gastosGen=DB.gastosGen||[]; const i=DB.gastosGen.findIndex(x=>x.id===base.id); if(i>=0)DB.gastosGen[i]=CLOUD?r:base; else DB.gastosGen.unshift(CLOUD?r:base); }
   closeModal(); toast("Movimiento guardado"); if(ROUTE==="operativa")renderCajaOperativa(); else if(ROUTE==="finanzas")renderFinanzasGlobal();
@@ -5806,6 +5894,92 @@ function comprMediadorDetalle(tipo){
     <div class="hint" style="margin:0 0 8px">${arr.length} caso(s) · total <b>${money(tot,"ARS")}</b>. Informativo, no se descuenta de la caja.</div>
     <table><thead><tr><th>Caso</th><th style="text-align:right">Honorario</th></tr></thead><tbody>${rows}</tbody></table>`,
     footer:`<button class="btn btn-primary" onclick="closeModal()">Cerrar</button>`});
+}
+// ===== B88: Tablero de liquidez por plataforma (solo socios) =====
+function calcTablero(){
+  const bal={}, pend=[], otrosMeta={};
+  const ensureOtros=(acc,det,m)=>{ if(String(acc).indexOf("otros|")===0 && !otrosMeta[acc]){ const parts=String(acc).split("|"); otrosMeta[acc]={det:det||parts[1]||"", m:m||parts[2]||""}; } };
+  (DB.casos||[]).forEach(c=>{
+    (c.pagos||[]).forEach(p=>{ const acc=p.cuenta; if(!acc) return; const imp=Number(p.importe||0); if(!imp) return; ensureOtros(acc,p.cuentaDetalle,p.moneda);
+      if(p.estado==="pendiente") pend.push({casoId:c.id, cliente:clienteFull(c), pid:p.id, accId:acc, det:p.cuentaDetalle||"", m:p.moneda, imp, obs:p.obs||""});
+      else bal[acc]=(bal[acc]||0)+imp;
+    });
+    (c.gastos||[]).forEach(g=>{ const acc=g.cuenta; if(!acc||g.estado!=="abonado") return; const imp=Number(g.importe||0); if(!imp) return; ensureOtros(acc,g.cuentaDetalle,g.moneda); bal[acc]=(bal[acc]||0)-imp; });
+  });
+  (DB.gastosGen||[]).forEach(g=>{ const acc=g.cuenta; if(!acc||g.estado!=="abonado") return; const imp=Number(g.importe||0); if(!imp) return; ensureOtros(acc,g.cuenta_detalle,g.moneda); bal[acc]=(bal[acc]||0)+((g.categoria==="ingreso")?imp:-imp); });
+  return {bal, pend, otrosMeta};
+}
+function tableroLiquidezHtml(){
+  if(!isSocio()) return "";
+  const {bal, pend, otrosMeta}=calcTablero();
+  const fijas=cuentasPagoActivas();
+  const otros=Object.keys(otrosMeta).map(id=>({id, nombre:"Otros", det:otrosMeta[id].det, moneda:otrosMeta[id].m, saldoInicial:0, otros:true}));
+  const todas=fijas.map(c=>({id:c.id,nombre:c.nombre,moneda:c.moneda,saldoInicial:c.saldoInicial,otros:false})).concat(otros);
+  const grupos={ARS:[],USD:[]}; todas.forEach(c=>{ if(grupos[c.moneda]) grupos[c.moneda].push(c); });
+  const nf=v=>Number(v||0).toLocaleString("es-AR");
+  let secciones="";
+  [["ARS","PESOS"],["USD","DÓLARES"]].forEach(([m,lbl])=>{
+    const list=grupos[m]; const conf=list.reduce((s,c)=>s+Number(c.saldoInicial||0)+(bal[c.id]||0),0);
+    const pen=pend.filter(z=>z.m===m).reduce((s,z)=>s+z.imp,0);
+    const rows=list.map(c=>{ const mv=bal[c.id]||0; const disp=Number(c.saldoInicial||0)+mv; const pe=pend.filter(z=>z.accId===c.id).reduce((s,z)=>s+z.imp,0);
+      const nombre = c.otros ? `Otros <i style="color:#8a6d1e;font-weight:400">· ${esc(c.det||"")}</i>` : esc(c.nombre);
+      const iniCell = c.otros ? `<span style="color:var(--muted)">—</span>` : `<input type="number" value="${Number(c.saldoInicial||0)}" onchange="setSaldoInicialCuenta('${c.id}',this.value)" style="width:118px;text-align:right;border:1px dashed var(--line2);border-radius:7px;padding:5px 8px">`;
+      return `<tr><td><b>${nombre}</b> <span class="badge ${m==="USD"?"b-green":"b-blue"}" style="font-size:10px">${m==="USD"?"US$":"$"}</span></td>
+        <td style="text-align:right">${iniCell}</td>
+        <td style="text-align:right;${mv<0?'color:#c0392b':''}">${mv>=0?"+":"−"}${nf(Math.abs(mv))}</td>
+        <td style="text-align:right">${pe?`<span style="color:var(--amber);font-weight:700">${nf(pe)}</span>`:"—"}</td>
+        <td style="text-align:right;font-weight:700;color:var(--navy)">${money(disp,m)}</td></tr>`;
+    }).join("");
+    secciones+=`<div style="background:var(--navy);color:#fff;font-weight:700;font-size:12.5px;padding:8px 12px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><span>${lbl}</span><span>Disponible confirmado: <b style="color:#8bf0b0">${money(conf,m)}</b></span><span>Pendiente de ingresar: <b style="color:#f0cf8a">${money(pen,m)}</b></span></div>
+      <table><thead><tr><th>Plataforma</th><th style="text-align:right">Saldo inicial</th><th style="text-align:right">Movim.</th><th style="text-align:right">⏳ Pend.</th><th style="text-align:right">Disponible</th></tr></thead><tbody>${rows||'<tr><td colspan="5" class="empty">Sin cuentas</td></tr>'}</tbody></table>`;
+  });
+  const pendList = pend.length ? `<div class="card-b" style="border-top:1px solid var(--line)"><div style="font-weight:700;color:var(--navy);margin-bottom:8px">⏳ Pagos pendientes de acreditar (${pend.length})</div>`+
+    pend.map(p=>`<div style="display:flex;align-items:center;gap:10px;border:1px solid var(--amber-bg);background:#fffdf5;border-radius:9px;padding:8px 11px;margin-bottom:7px;flex-wrap:wrap">
+      <span class="badge b-amber">⏳ ${money(p.imp,p.m)}</span>
+      <div style="flex:1;min-width:160px;font-size:13px"><b>${esc(p.cliente)}</b> · ${esc(cuentaEtiqueta(p.accId,p.det,p.m))}${p.obs?` · <span style="color:var(--muted)">${esc(p.obs)}</span>`:''}</div>
+      <button class="btn btn-sm" style="background:var(--green);color:#fff" onclick="confirmarPagoPendiente('${p.casoId}','${p.pid}')">✓ Confirmar ingreso</button>
+      <button class="btn btn-ghost btn-sm" onclick="go('caso','${p.casoId}')">Ver caso</button>
+    </div>`).join("")+`</div>` : "";
+  return `<div class="card" style="margin-bottom:18px"><div class="card-h"><h3>💰 Tablero de liquidez por plataforma</h3><button class="btn btn-ghost btn-sm" onclick="go('config')">⚙ Cuentas</button></div>
+    <div style="overflow:hidden">${secciones}</div>${pendList}
+    <div class="hint" style="padding:8px 14px">El "Saldo inicial" es editable: cargá ahí la plata que ya hay en cada cuenta. Disponible = inicial + movimientos confirmados. Lo pendiente no suma hasta confirmarlo.</div></div>`;
+}
+function cuentasConfigEnsure(){ if(!Array.isArray(DB.config.cuentasPago)||!DB.config.cuentasPago.length) DB.config.cuentasPago=JSON.parse(JSON.stringify(CUENTAS_PAGO_DEFAULT)); }
+function setSaldoInicialCuenta(accId, v){ cuentasConfigEnsure(); const c=DB.config.cuentasPago.find(x=>x.id===accId); if(c){ c.saldoInicial=Number(v||0); save(); toast("Saldo inicial actualizado"); } }
+function cuentasConfigTabla(){
+  cuentasConfigEnsure();
+  const rows=DB.config.cuentasPago.map(c=>`<tr>
+    <td><input value="${esc(c.nombre)}" onchange="setCuentaCampo('${c.id}','nombre',this.value)" style="width:100%;min-width:160px;border:1px solid var(--line2);border-radius:7px;padding:6px 8px"></td>
+    <td style="text-align:center"><span class="badge ${c.moneda==="USD"?"b-green":"b-blue"}">${c.moneda==="USD"?"US$":"$"}</span></td>
+    <td style="text-align:right"><input type="number" value="${Number(c.saldoInicial||0)}" onchange="setCuentaCampo('${c.id}','saldoInicial',this.value)" style="width:130px;text-align:right;border:1px solid var(--line2);border-radius:7px;padding:6px 8px"></td>
+    <td style="text-align:center"><input type="checkbox" ${c.activa!==false?'checked':''} onchange="setCuentaCampo('${c.id}','activa',this.checked)" style="width:17px;height:17px"></td>
+  </tr>`).join("");
+  return `<table><thead><tr><th>Nombre</th><th style="text-align:center">Moneda</th><th style="text-align:right">Saldo inicial</th><th style="text-align:center">Activa</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+function setCuentaCampo(id, campo, v){ cuentasConfigEnsure(); const c=DB.config.cuentasPago.find(x=>x.id===id); if(!c) return;
+  if(campo==="saldoInicial") c.saldoInicial=Number(v||0);
+  else if(campo==="activa") c.activa=!!v;
+  else if(campo==="nombre"){ const n=String(v||"").trim(); if(n) c.nombre=n; }
+  save(); toast("Cuenta actualizada ✓");
+}
+function addCuentaConfig(){ modal({title:"Agregar cuenta", size:"sm", body:`
+    ${inp("nc_cuentanom","Nombre de la cuenta","")}
+    <div class="frow fr2"><div class="field"><label>Moneda</label><select id="nc_cuentamon"><option value="ARS">$ pesos</option><option value="USD">US$ dólares</option></select></div>${inp("nc_cuentaini","Saldo inicial","0","number")}</div>`,
+    footer:`<button class="btn btn-ghost" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="addCuentaConfigSave()">Agregar</button>`}); }
+function addCuentaConfigSave(){ const nom=val("nc_cuentanom").trim(); if(!nom){ toast("Poné el nombre de la cuenta","err"); return; }
+  cuentasConfigEnsure(); DB.config.cuentasPago.push({id:uid("cta"), nombre:nom, moneda:val("nc_cuentamon"), saldoInicial:Number(val("nc_cuentaini")||0), activa:true});
+  save(); closeModal(); toast("Cuenta agregada ✓"); renderConfig();
+}
+async function confirmarPagoPendiente(casoId, pid){
+  const c=DB.casos.find(x=>x.id===casoId); if(!c) return;
+  const p=(c.pagos||[]).find(x=>x.id===pid); if(!p) return;
+  p.estado="confirmado";
+  if(p.esAdelanto) c.finanzas.estadoAdelanto="confirmado";
+  if(p.esSaldo) c.finanzas.estadoSaldo="confirmado";
+  finLog(c,"Pago confirmado (ingresó a la cuenta)", money(p.importe,p.moneda)+(p.medio?" · "+p.medio:""));
+  await persistCaso(c);
+  toast("Pago confirmado ✓");
+  if(ROUTE==="operativa") renderCajaOperativa(); else if(ROUTE==="finanzas") renderFinanzasGlobal();
 }
 function renderFinanzasGlobal(){
   setCrumb("Finanzas global"); topActions("");
@@ -5997,6 +6171,7 @@ function renderFinanzasGlobal(){
   }
   document.getElementById("view").innerHTML=`
     <div class="pagehead"><div><h2>Finanzas del estudio</h2><div class="sub">Solo socios · ${activos.length} activos · ${histo.length} en historial</div></div></div>
+    ${tableroLiquidezHtml()}
     <div class="grid g2" style="margin-bottom:16px">
       <div class="stat green" style="border-left:4px solid #1c7a40"><div class="lab">✅ Caja disponible (del estudio)</div><div class="val" style="font-size:20px">${dosMon(a.caja)}</div><div class="sub">plata libre, sin compromisos</div></div>
       <div class="stat amber" style="border-left:4px solid #d99411"><div class="lab">⏸️ En stand by (posible devolución)</div><div class="val" style="font-size:20px">${dosMon(a.reservaDev)}</div><div class="sub">se define al cerrar el caso</div></div>
@@ -6136,6 +6311,7 @@ function renderCajaOperativa(){
   document.getElementById("view").innerHTML=`
     <div class="pagehead"><div><h2>Caja operativa</h2><div class="sub">Cobros de los casos (adelantos, saldos y cuotas) + gastos del estudio (sueldos, licencias, operativos, adelantos) + gastos abonados de cada caso</div></div>
       <button class="btn btn-primary" onclick="gastoGenModal()">＋ Nuevo gasto / movimiento</button></div>
+    ${tableroLiquidezHtml()}
 
     <div class="grid g2" style="margin-bottom:16px">
       <div class="stat green" style="border-left:4px solid #1c7a40"><div class="lab">✅ Caja disponible (real)</div><div class="val" style="font-size:20px">${dosMon(a.caja)}</div><div class="sub">cada movimiento abonado abajo se descuenta de acá</div></div>
@@ -6342,6 +6518,10 @@ function renderConfig(){
         <div class="field"><textarea id="co_obj" rows="6">${esc(DB.config.objeto)}</textarea></div>
         <button class="btn btn-primary" onclick="DB.config.objeto=val('co_obj');save();toast('Objeto guardado')">Guardar objeto</button>
       </div></div>
+      ${isSocio()?`<div class="card" style="grid-column:1/-1"><div class="card-h"><h3>💳 Cuentas de pago / plataformas</h3><button class="btn btn-ghost btn-sm" onclick="addCuentaConfig()">＋ Agregar cuenta</button></div><div class="card-b">
+        <div class="hint" style="margin-bottom:10px">Estas cuentas aparecen al registrar cobros y gastos, y arman el tablero de liquidez. Podés renombrarlas, editar el saldo inicial y activarlas/desactivarlas. La moneda de cada una es fija.</div>
+        <div style="overflow:auto">${cuentasConfigTabla()}</div>
+      </div></div>`:''}
       ${isSocio()?`<div class="card" style="grid-column:1/-1"><div class="card-h"><h3>🤖 Asistente de IA — redacción de síntesis (Claude)</h3></div><div class="card-b">
         <div class="alert alert-warn"><span>🔒</span><div>Esta clave se guarda <b>solo en este navegador</b> (cada usuario carga la suya). No la compartas. Generá la API key en <b>console.anthropic.com</b>. <b>Opción sin costo de API:</b> usá el botón “📋 Copiar prompt” y pegá en ChatGPT/Claude web.</div></div>
         <div class="frow fr2">

@@ -477,7 +477,7 @@ function clientFormLink(token){
   if(CLIENT_FORM_BASE) return CLIENT_FORM_BASE.replace(/\/+$/,"") + "/" + token;
   return location.href.split("#")[0] + "#form=" + token;
 }
-const BUILD = "2026.12.15 · B88";
+const BUILD = "2026.12.15 · B89";
 // Envío automático de mail por Gmail (backend send-mail). En pausa por ahora:
 // el mail funciona en modo manual (descarga el PDF + abre el correo para adjuntar).
 const MAIL_AUTO_SEND = false;
@@ -6060,7 +6060,7 @@ function renderFinanzasGlobal(){
   const movBadge=t=>(t==='Cobro'||t==='Ingreso')?'b-green':(t==='Gasto'||t==='Reembolso')?'b-red':t==='Liquidación'?'b-gold':'b-blue';
   const movRows=movs.length?movs.slice(0,80).map(m=>`<tr><td>${fdate(m.fecha)}</td><td><span class="badge ${movBadge(m.tipo)}">${m.tipo}</span></td><td>${esc(m.detalle)}</td><td style="text-align:right;font-weight:600;color:${m.signo>0?'#1c7a40':m.signo<0?'#c0392b':'var(--muted)'}">${m.fx?'—':(m.signo>0?'+ ':'− ')+money(m.monto,m.moneda)}</td></tr>`).join(""):`<tr><td colspan="4" class="empty">Sin movimientos</td></tr>`;
   // ---- pestañas ----
-  const TABS=[["resumen","Resumen"],["casos","Casos"],["gastos","Gastos"],["cambios","Cambios de divisa"],["movimientos","Movimientos"]];
+  const TABS=[["resumen","Resumen"],["liquidez","💰 Liquidez"],["casos","Casos"],["gastos","Gastos"],["cambios","Cambios de divisa"],["movimientos","Movimientos"]];
   if(FINTAB==="liquidaciones") FINTAB="resumen";
   const tabBar=`<div class="tabs" style="margin-bottom:18px">${TABS.map(([k,t])=>`<button class="${FINTAB===k?'active':''}" onclick="setFinTab('${k}')">${t}</button>`).join("")}</div>`;
   // ---- contenido por pestaña ----
@@ -6165,13 +6165,13 @@ function renderFinanzasGlobal(){
       <div class="stat"><div class="lab">Cambiado de ARS → USD</div><div class="val" style="font-size:18px">${money(a.fxOut.ARS,"ARS")} → ${money(a.fxIn.USD,"USD")}</div></div>
     </div>
     <div class="card" style="overflow-x:auto"><table><thead><tr><th>Fecha</th><th>Cambio</th><th>T.C.</th><th>Motivo</th><th>Caso</th><th>Registró</th></tr></thead><tbody>${cxRows}</tbody></table></div>`;
+  } else if(FINTAB==="liquidez"){ cont=tableroLiquidezHtml();
   } else { cont=`
     <div class="sec-title" style="font-weight:700;color:var(--navy);margin:0 0 8px">Movimientos de caja</div>
     <div class="card" style="overflow-x:auto"><table><thead><tr><th>Fecha</th><th>Tipo</th><th>Detalle</th><th style="text-align:right">Monto</th></tr></thead><tbody>${movRows}</tbody></table></div>`;
   }
   document.getElementById("view").innerHTML=`
     <div class="pagehead"><div><h2>Finanzas del estudio</h2><div class="sub">Solo socios · ${activos.length} activos · ${histo.length} en historial</div></div></div>
-    ${tableroLiquidezHtml()}
     <div class="grid g2" style="margin-bottom:16px">
       <div class="stat green" style="border-left:4px solid #1c7a40"><div class="lab">✅ Caja disponible (del estudio)</div><div class="val" style="font-size:20px">${dosMon(a.caja)}</div><div class="sub">plata libre, sin compromisos</div></div>
       <div class="stat amber" style="border-left:4px solid #d99411"><div class="lab">⏸️ En stand by (posible devolución)</div><div class="val" style="font-size:20px">${dosMon(a.reservaDev)}</div><div class="sub">se define al cerrar el caso</div></div>
@@ -6311,7 +6311,6 @@ function renderCajaOperativa(){
   document.getElementById("view").innerHTML=`
     <div class="pagehead"><div><h2>Caja operativa</h2><div class="sub">Cobros de los casos (adelantos, saldos y cuotas) + gastos del estudio (sueldos, licencias, operativos, adelantos) + gastos abonados de cada caso</div></div>
       <button class="btn btn-primary" onclick="gastoGenModal()">＋ Nuevo gasto / movimiento</button></div>
-    ${tableroLiquidezHtml()}
 
     <div class="grid g2" style="margin-bottom:16px">
       <div class="stat green" style="border-left:4px solid #1c7a40"><div class="lab">✅ Caja disponible (real)</div><div class="val" style="font-size:20px">${dosMon(a.caja)}</div><div class="sub">cada movimiento abonado abajo se descuenta de acá</div></div>

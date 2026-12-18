@@ -477,7 +477,7 @@ function clientFormLink(token){
   if(CLIENT_FORM_BASE) return CLIENT_FORM_BASE.replace(/\/+$/,"") + "/" + token;
   return location.href.split("#")[0] + "#form=" + token;
 }
-const BUILD = "2026.12.15 · B89";
+const BUILD = "2026.12.18 · B90";
 // Envío automático de mail por Gmail (backend send-mail). En pausa por ahora:
 // el mail funciona en modo manual (descarga el PDF + abre el correo para adjuntar).
 const MAIL_AUTO_SEND = false;
@@ -942,7 +942,7 @@ async function cloudLoad(){
   window._cloudLoadRetries=0;
   const cfg = (st.data && st.data.data) || {};
   DB = {
-    config:{ estudio:cfg.estudio||{}, asistenteMail:cfg.asistenteMail||"", mediador:cfg.mediador||"", requeridos:cfg.requeridos||[], objeto:cfg.objeto||"", plantillas:cfg.plantillas||{}, etiquetas:(Array.isArray(cfg.etiquetas)&&cfg.etiquetas.length)?cfg.etiquetas:JSON.parse(JSON.stringify(ETIQUETAS_DEFAULT)), promptSintesis:cfg.promptSintesis||"", informeModeloGuia:cfg.informeModeloGuia||"", tycTexto:cfg.tycTexto||"", honMediador:cfg.honMediador||50000, calInvitados:(cfg.calInvitados!=null?cfg.calInvitados:"maria.gmele@gmj-abogados.com.ar"), kanbanEtapas:(Array.isArray(cfg.kanbanEtapas)&&cfg.kanbanEtapas.length)?cfg.kanbanEtapas:JSON.parse(JSON.stringify(KANBAN_ETAPAS_DEFAULT)), cuentasPago:(Array.isArray(cfg.cuentasPago)&&cfg.cuentasPago.length)?cfg.cuentasPago:JSON.parse(JSON.stringify(CUENTAS_PAGO_DEFAULT)) },
+    config:{ estudio:cfg.estudio||{}, asistenteMail:cfg.asistenteMail||"", mediador:cfg.mediador||"", requeridos:cfg.requeridos||[], objeto:cfg.objeto||"", plantillas:cfg.plantillas||{}, etiquetas:(Array.isArray(cfg.etiquetas)&&cfg.etiquetas.length)?cfg.etiquetas:JSON.parse(JSON.stringify(ETIQUETAS_DEFAULT)), promptSintesis:cfg.promptSintesis||"", informeModeloGuia:cfg.informeModeloGuia||"", tycTexto:cfg.tycTexto||"", honMediador:cfg.honMediador||50000, calInvitados:(cfg.calInvitados!=null?cfg.calInvitados:"maria.gmele@gmj-abogados.com.ar"), kanbanEtapas:(Array.isArray(cfg.kanbanEtapas)&&cfg.kanbanEtapas.length)?cfg.kanbanEtapas:JSON.parse(JSON.stringify(KANBAN_ETAPAS_DEFAULT)), cuentasPago:(Array.isArray(cfg.cuentasPago)&&cfg.cuentasPago.length)?cfg.cuentasPago:JSON.parse(JSON.stringify(CUENTAS_PAGO_DEFAULT)), liquidezCorte:(cfg.liquidezCorte!=null?cfg.liquidezCorte:"2026-12-15") },
     abogados: cfg.abogados||[],
     usuarios: (profs.data||[]).map(p=>({id:p.id,nombre:p.nombre,rol:p.rol})),
     casos: [],
@@ -978,7 +978,7 @@ let _saveTimer=null;
 // Sólo escribimos la fila "settings" cuando la config realmente cambió en ESTA sesión.
 // Así, guardar un caso no pisa los modelos/config que editó otro usuario.
 let _cfgSig="";
-function cfgPayload(){ return { estudio:DB.config.estudio, asistenteMail:DB.config.asistenteMail, mediador:DB.config.mediador, requeridos:DB.config.requeridos, objeto:DB.config.objeto, plantillas:DB.config.plantillas||{}, etiquetas:DB.config.etiquetas||[], abogados:DB.abogados, counter:DB.counter, promptSintesis:DB.config.promptSintesis||"", informeModeloGuia:DB.config.informeModeloGuia||"", tycTexto:DB.config.tycTexto||"", honMediador:DB.config.honMediador||50000, calInvitados:(DB.config.calInvitados!=null?DB.config.calInvitados:""), kanbanEtapas:(Array.isArray(DB.config.kanbanEtapas)&&DB.config.kanbanEtapas.length)?DB.config.kanbanEtapas:[], cuentasPago:(Array.isArray(DB.config.cuentasPago)&&DB.config.cuentasPago.length)?DB.config.cuentasPago:[] }; }
+function cfgPayload(){ return { estudio:DB.config.estudio, asistenteMail:DB.config.asistenteMail, mediador:DB.config.mediador, requeridos:DB.config.requeridos, objeto:DB.config.objeto, plantillas:DB.config.plantillas||{}, etiquetas:DB.config.etiquetas||[], abogados:DB.abogados, counter:DB.counter, promptSintesis:DB.config.promptSintesis||"", informeModeloGuia:DB.config.informeModeloGuia||"", tycTexto:DB.config.tycTexto||"", honMediador:DB.config.honMediador||50000, calInvitados:(DB.config.calInvitados!=null?DB.config.calInvitados:""), kanbanEtapas:(Array.isArray(DB.config.kanbanEtapas)&&DB.config.kanbanEtapas.length)?DB.config.kanbanEtapas:[], cuentasPago:(Array.isArray(DB.config.cuentasPago)&&DB.config.cuentasPago.length)?DB.config.cuentasPago:[], liquidezCorte:(DB.config.liquidezCorte!=null?DB.config.liquidezCorte:"") }; }
 function cfgSignature(){ try{ return JSON.stringify(cfgPayload()); }catch(e){ return "x"+Date.now(); } }
 function cloudSave(){ if(!sb) return; if(_saveTimer) clearTimeout(_saveTimer); _saveTimer=setTimeout(doCloudSave,350); }
 async function doCloudSave(){
@@ -1282,7 +1282,7 @@ function _normCasoRow(row, ex){
 // Reconstruye DB.config/abogados/counter desde la fila settings (sin tocar el resto).
 function _applyConfigCfg(cfg){
   cfg=cfg||{};
-  DB.config = { estudio:cfg.estudio||{}, asistenteMail:cfg.asistenteMail||"", mediador:cfg.mediador||"", requeridos:cfg.requeridos||[], objeto:cfg.objeto||"", plantillas:cfg.plantillas||{}, etiquetas:(Array.isArray(cfg.etiquetas)&&cfg.etiquetas.length)?cfg.etiquetas:JSON.parse(JSON.stringify(ETIQUETAS_DEFAULT)), promptSintesis:cfg.promptSintesis||"", informeModeloGuia:cfg.informeModeloGuia||"", tycTexto:cfg.tycTexto||"", honMediador:cfg.honMediador||50000, calInvitados:(cfg.calInvitados!=null?cfg.calInvitados:"maria.gmele@gmj-abogados.com.ar"), kanbanEtapas:(Array.isArray(cfg.kanbanEtapas)&&cfg.kanbanEtapas.length)?cfg.kanbanEtapas:JSON.parse(JSON.stringify(KANBAN_ETAPAS_DEFAULT)), cuentasPago:(Array.isArray(cfg.cuentasPago)&&cfg.cuentasPago.length)?cfg.cuentasPago:JSON.parse(JSON.stringify(CUENTAS_PAGO_DEFAULT)) };
+  DB.config = { estudio:cfg.estudio||{}, asistenteMail:cfg.asistenteMail||"", mediador:cfg.mediador||"", requeridos:cfg.requeridos||[], objeto:cfg.objeto||"", plantillas:cfg.plantillas||{}, etiquetas:(Array.isArray(cfg.etiquetas)&&cfg.etiquetas.length)?cfg.etiquetas:JSON.parse(JSON.stringify(ETIQUETAS_DEFAULT)), promptSintesis:cfg.promptSintesis||"", informeModeloGuia:cfg.informeModeloGuia||"", tycTexto:cfg.tycTexto||"", honMediador:cfg.honMediador||50000, calInvitados:(cfg.calInvitados!=null?cfg.calInvitados:"maria.gmele@gmj-abogados.com.ar"), kanbanEtapas:(Array.isArray(cfg.kanbanEtapas)&&cfg.kanbanEtapas.length)?cfg.kanbanEtapas:JSON.parse(JSON.stringify(KANBAN_ETAPAS_DEFAULT)), cuentasPago:(Array.isArray(cfg.cuentasPago)&&cfg.cuentasPago.length)?cfg.cuentasPago:JSON.parse(JSON.stringify(CUENTAS_PAGO_DEFAULT)), liquidezCorte:(cfg.liquidezCorte!=null?cfg.liquidezCorte:"2026-12-15") };
   DB.abogados = cfg.abogados||[];
   DB.counter = cfg.counter||0;
   try{ _cfgSig = cfgSignature(); }catch(e){}
@@ -5897,17 +5897,35 @@ function comprMediadorDetalle(tipo){
 }
 // ===== B88: Tablero de liquidez por plataforma (solo socios) =====
 function calcTablero(){
-  const bal={}, pend=[], otrosMeta={};
+  const bal={}, pend=[], otrosMeta={}, mov={};
+  // Fecha de corte: los movimientos ANTERIORES al corte ya están dentro del saldo inicial
+  // de cada cuenta, así que no se cuentan de nuevo (evita el doble cómputo).
+  const corte = (DB.config && DB.config.liquidezCorte) || "";
+  // Cuenta un movimiento solo si no hay corte, o no tiene fecha (recién cargado), o es >= corte.
+  const desdeCorte = f => !corte || !f || String(f) >= corte;
   const ensureOtros=(acc,det,m)=>{ if(String(acc).indexOf("otros|")===0 && !otrosMeta[acc]){ const parts=String(acc).split("|"); otrosMeta[acc]={det:det||parts[1]||"", m:m||parts[2]||""}; } };
+  const pushMov=(acc,o)=>{ (mov[acc]=mov[acc]||[]).push(o); };
   (DB.casos||[]).forEach(c=>{
     (c.pagos||[]).forEach(p=>{ const acc=p.cuenta; if(!acc) return; const imp=Number(p.importe||0); if(!imp) return; ensureOtros(acc,p.cuentaDetalle,p.moneda);
-      if(p.estado==="pendiente") pend.push({casoId:c.id, cliente:clienteFull(c), pid:p.id, accId:acc, det:p.cuentaDetalle||"", m:p.moneda, imp, obs:p.obs||""});
-      else bal[acc]=(bal[acc]||0)+imp;
+      const concepto = c.id+" · "+clienteFull(c)+(p.esAdelanto?" · Adelanto":p.esSaldo?" · Saldo":"")+(p.obs?" · "+p.obs:"");
+      if(p.estado==="pendiente"){ pend.push({casoId:c.id, cliente:clienteFull(c), pid:p.id, accId:acc, det:p.cuentaDetalle||"", m:p.moneda, imp, obs:p.obs||"", fecha:p.fecha||"", concepto}); return; }
+      if(!desdeCorte(p.fecha)) return; // anterior al corte: ya está en el saldo inicial
+      bal[acc]=(bal[acc]||0)+imp;
+      pushMov(acc,{fecha:p.fecha||"", concepto, imp, m:p.moneda, tipo:"cobro"});
     });
-    (c.gastos||[]).forEach(g=>{ const acc=g.cuenta; if(!acc||g.estado!=="abonado") return; const imp=Number(g.importe||0); if(!imp) return; ensureOtros(acc,g.cuentaDetalle,g.moneda); bal[acc]=(bal[acc]||0)-imp; });
+    (c.gastos||[]).forEach(g=>{ const acc=g.cuenta; if(!acc||g.estado!=="abonado") return; const imp=Number(g.importe||0); if(!imp) return; ensureOtros(acc,g.cuentaDetalle,g.moneda);
+      if(!desdeCorte(g.fecha)) return;
+      bal[acc]=(bal[acc]||0)-imp;
+      pushMov(acc,{fecha:g.fecha||"", concepto:(g.nombre||"Gasto")+" · "+clienteFull(c), imp:-imp, m:g.moneda, tipo:"gasto"});
+    });
   });
-  (DB.gastosGen||[]).forEach(g=>{ const acc=g.cuenta; if(!acc||g.estado!=="abonado") return; const imp=Number(g.importe||0); if(!imp) return; ensureOtros(acc,g.cuenta_detalle,g.moneda); bal[acc]=(bal[acc]||0)+((g.categoria==="ingreso")?imp:-imp); });
-  return {bal, pend, otrosMeta};
+  (DB.gastosGen||[]).forEach(g=>{ const acc=g.cuenta; if(!acc||g.estado!=="abonado") return; const imp=Number(g.importe||0); if(!imp) return; ensureOtros(acc,g.cuenta_detalle,g.moneda);
+    if(!desdeCorte(g.fecha)) return;
+    const esIng=(g.categoria==="ingreso"); const signed=esIng?imp:-imp;
+    bal[acc]=(bal[acc]||0)+signed;
+    pushMov(acc,{fecha:g.fecha||"", concepto:(g.concepto||(esIng?"Ingreso":"Gasto general"))+" · (general)", imp:signed, m:g.moneda, tipo:esIng?"ingreso":"gasto"});
+  });
+  return {bal, pend, otrosMeta, mov, corte};
 }
 function tableroLiquidezHtml(){
   if(!isSocio()) return "";
@@ -5922,7 +5940,8 @@ function tableroLiquidezHtml(){
     const list=grupos[m]; const conf=list.reduce((s,c)=>s+Number(c.saldoInicial||0)+(bal[c.id]||0),0);
     const pen=pend.filter(z=>z.m===m).reduce((s,z)=>s+z.imp,0);
     const rows=list.map(c=>{ const mv=bal[c.id]||0; const disp=Number(c.saldoInicial||0)+mv; const pe=pend.filter(z=>z.accId===c.id).reduce((s,z)=>s+z.imp,0);
-      const nombre = c.otros ? `Otros <i style="color:#8a6d1e;font-weight:400">· ${esc(c.det||"")}</i>` : esc(c.nombre);
+      const nombreTxt = c.otros ? `Otros <i style="color:#8a6d1e;font-weight:400">· ${esc(c.det||"")}</i>` : esc(c.nombre);
+      const nombre = `<a href="#" onclick="verResumenCuenta('${c.id}');return false" style="color:var(--navy);text-decoration:none;border-bottom:1px dotted var(--line2)" title="Ver resumen de ingresos y egresos">${nombreTxt} 🔍</a>`;
       const iniCell = c.otros ? `<span style="color:var(--muted)">—</span>` : `<input type="number" value="${Number(c.saldoInicial||0)}" onchange="setSaldoInicialCuenta('${c.id}',this.value)" style="width:118px;text-align:right;border:1px dashed var(--line2);border-radius:7px;padding:5px 8px">`;
       return `<tr><td><b>${nombre}</b> <span class="badge ${m==="USD"?"b-green":"b-blue"}" style="font-size:10px">${m==="USD"?"US$":"$"}</span></td>
         <td style="text-align:right">${iniCell}</td>
@@ -5942,10 +5961,53 @@ function tableroLiquidezHtml(){
     </div>`).join("")+`</div>` : "";
   return `<div class="card" style="margin-bottom:18px"><div class="card-h"><h3>💰 Tablero de liquidez por plataforma</h3><button class="btn btn-ghost btn-sm" onclick="go('config')">⚙ Cuentas</button></div>
     <div style="overflow:hidden">${secciones}</div>${pendList}
-    <div class="hint" style="padding:8px 14px">El "Saldo inicial" es editable: cargá ahí la plata que ya hay en cada cuenta. Disponible = inicial + movimientos confirmados. Lo pendiente no suma hasta confirmarlo.</div></div>`;
+    <div class="hint" style="padding:8px 14px">El "Saldo inicial" es editable: cargá ahí la plata que ya hay en cada cuenta a la fecha de corte${(DB.config&&DB.config.liquidezCorte)?` (${fdate(DB.config.liquidezCorte)})`:""}. Disponible = inicial + movimientos confirmados posteriores al corte. Lo pendiente no suma hasta confirmarlo. 🔍 Hacé clic en el nombre de una cuenta para ver su resumen de ingresos y egresos.</div></div>`;
+}
+function verResumenCuenta(accId){
+  if(!isSocio()) return;
+  const {pend, otrosMeta, mov, corte}=calcTablero();
+  const cta=cuentaById(accId);
+  const esOtros=String(accId).indexOf("otros|")===0;
+  const nombre = cta ? esc(cta.nombre) : (esOtros ? ("Otros · "+esc((otrosMeta[accId]||{}).det||"")) : esc(accId));
+  const m = cta ? cta.moneda : ((otrosMeta[accId]||{}).m || "ARS");
+  const ini = cta ? Number(cta.saldoInicial||0) : 0;
+  const sym = m==="USD"?"US$ ":"$ ";
+  const nf=v=>Number(v||0).toLocaleString("es-AR");
+  const list=(mov[accId]||[]).slice().sort((a,b)=>String(a.fecha||"").localeCompare(String(b.fecha||"")));
+  const pendCta=pend.filter(z=>z.accId===accId);
+  let saldo=ini;
+  const movRows = list.length ? list.map(x=>{ saldo+=x.imp; const pos=x.imp>=0;
+    return `<tr><td style="white-space:nowrap">${x.fecha?fdate(x.fecha):'<span style="color:var(--muted)">s/f</span>'}</td>
+      <td>${esc(x.concepto)}</td>
+      <td style="text-align:right;color:${pos?'var(--green)':'#c0392b'};font-weight:600;white-space:nowrap">${pos?'+':'−'}${sym}${nf(Math.abs(x.imp))}</td>
+      <td style="text-align:right;font-weight:700;color:var(--navy);white-space:nowrap">${sym}${nf(saldo)}</td></tr>`;
+  }).join("") : `<tr><td colspan="4" class="empty">Sin movimientos desde el corte</td></tr>`;
+  const pendBlock = pendCta.length ? `<div style="font-weight:700;color:var(--navy);margin:16px 0 8px">⏳ Pendientes de acreditar (no suman al disponible)</div>
+    <table><tbody>${pendCta.map(p=>`<tr><td style="white-space:nowrap">${p.fecha?fdate(p.fecha):'—'}</td><td>${esc(p.concepto||p.cliente)}</td>
+      <td style="text-align:right;color:var(--amber);font-weight:700;white-space:nowrap">${sym}${nf(p.imp)}</td></tr>`).join("")}</tbody></table>` : "";
+  const totalMov = list.reduce((s,x)=>s+x.imp,0);
+  modal({title:"Resumen de cuenta · "+nombre, size:"lg", body:`
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+      <div style="flex:1;min-width:140px;background:#f6f8fc;border:1px solid var(--line2);border-radius:10px;padding:10px 12px">
+        <div class="hint" style="margin:0">Saldo inicial${corte?` al ${fdate(corte)}`:""}</div>
+        <div style="font-size:18px;font-weight:800;color:var(--navy)">${sym}${nf(ini)}</div></div>
+      <div style="flex:1;min-width:140px;background:#f6f8fc;border:1px solid var(--line2);border-radius:10px;padding:10px 12px">
+        <div class="hint" style="margin:0">Movimientos (${list.length})</div>
+        <div style="font-size:18px;font-weight:800;color:${totalMov>=0?'var(--green)':'#c0392b'}">${totalMov>=0?'+':'−'}${sym}${nf(Math.abs(totalMov))}</div></div>
+      <div style="flex:1;min-width:140px;background:var(--navy);border-radius:10px;padding:10px 12px;color:#fff">
+        <div class="hint" style="margin:0;color:#c9d6ef">Disponible confirmado</div>
+        <div style="font-size:18px;font-weight:800;color:#8bf0b0">${sym}${nf(ini+totalMov)}</div></div>
+    </div>
+    <div style="overflow:auto"><table><thead><tr><th>Fecha</th><th>Concepto</th><th style="text-align:right">Ingreso/Egreso</th><th style="text-align:right">Saldo</th></tr></thead>
+      <tbody><tr style="background:#fafbfe"><td style="white-space:nowrap">${corte?fdate(corte):'—'}</td><td style="color:var(--muted)"><i>Saldo inicial</i></td><td style="text-align:right">—</td><td style="text-align:right;font-weight:700;color:var(--navy)">${sym}${nf(ini)}</td></tr>
+      ${movRows}</tbody></table></div>
+    ${pendBlock}
+    <div class="hint" style="margin-top:12px">Los movimientos anteriores a la fecha de corte no se listan acá: ya están contemplados dentro del saldo inicial.</div>`,
+    footer:`<button class="btn btn-primary" onclick="closeModal()">Cerrar</button>`});
 }
 function cuentasConfigEnsure(){ if(!Array.isArray(DB.config.cuentasPago)||!DB.config.cuentasPago.length) DB.config.cuentasPago=JSON.parse(JSON.stringify(CUENTAS_PAGO_DEFAULT)); }
 function setSaldoInicialCuenta(accId, v){ cuentasConfigEnsure(); const c=DB.config.cuentasPago.find(x=>x.id===accId); if(c){ c.saldoInicial=Number(v||0); save(); toast("Saldo inicial actualizado"); } }
+function setLiquidezCorte(v){ DB.config.liquidezCorte=String(v||""); save(); toast("Fecha de corte actualizada"); if(ROUTE==="finanzas"){ try{ renderFinanzasGlobal(); }catch(e){} } }
 function cuentasConfigTabla(){
   cuentasConfigEnsure();
   const rows=DB.config.cuentasPago.map(c=>`<tr>
@@ -6519,6 +6581,11 @@ function renderConfig(){
       </div></div>
       ${isSocio()?`<div class="card" style="grid-column:1/-1"><div class="card-h"><h3>💳 Cuentas de pago / plataformas</h3><button class="btn btn-ghost btn-sm" onclick="addCuentaConfig()">＋ Agregar cuenta</button></div><div class="card-b">
         <div class="hint" style="margin-bottom:10px">Estas cuentas aparecen al registrar cobros y gastos, y arman el tablero de liquidez. Podés renombrarlas, editar el saldo inicial y activarlas/desactivarlas. La moneda de cada una es fija.</div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#f6f8fc;border:1px solid var(--line2);border-radius:9px;padding:10px 12px;margin-bottom:12px">
+          <span style="font-weight:700;color:var(--navy)">📅 Fecha de corte de liquidez</span>
+          <input type="date" value="${esc(DB.config.liquidezCorte||'')}" onchange="setLiquidezCorte(this.value)" style="border:1px solid var(--line2);border-radius:7px;padding:6px 8px">
+          <span class="hint" style="margin:0;flex:1;min-width:220px">El saldo inicial representa la plata que ya había en cada cuenta a esta fecha. Solo los cobros y gastos <b>a partir del corte</b> suman o restan en el tablero; lo anterior ya está dentro del saldo inicial (no se cuenta dos veces).</span>
+        </div>
         <div style="overflow:auto">${cuentasConfigTabla()}</div>
       </div></div>`:''}
       ${isSocio()?`<div class="card" style="grid-column:1/-1"><div class="card-h"><h3>🤖 Asistente de IA — redacción de síntesis (Claude)</h3></div><div class="card-b">

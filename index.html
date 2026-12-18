@@ -477,7 +477,7 @@ function clientFormLink(token){
   if(CLIENT_FORM_BASE) return CLIENT_FORM_BASE.replace(/\/+$/,"") + "/" + token;
   return location.href.split("#")[0] + "#form=" + token;
 }
-const BUILD = "2026.12.18 · B91";
+const BUILD = "2026.12.18 · B92";
 // Envío automático de mail por Gmail (backend send-mail). En pausa por ahora:
 // el mail funciona en modo manual (descarga el PDF + abre el correo para adjuntar).
 const MAIL_AUTO_SEND = false;
@@ -5603,7 +5603,8 @@ function calcFinanzasGlobal(){
     if(g.categoria==='ingreso'){ if(g.estado!=='pendiente') a.ingresos[gm]+=imp; return; }  // ingreso extra: SUMA a la caja
     if(g.estado==='pendiente') a.pendGasto[gm]+=imp; else a.gastosPag[gm]+=imp;
   });
-  (DB.cambios||[]).forEach(x=>{ const mo=cur(x.moneda_origen), md=cur(x.moneda_destino); a.fxOut[mo]+=Number(x.monto_origen||0); a.fxIn[md]+=Number(x.monto_destino||0); });
+  (DB.cambios||[]).forEach(x=>{ const mo=cur(x.moneda_origen), md=cur(x.moneda_destino); a.fxOut[mo]+=Number(x.monto_origen||0); a.fxIn[md]+=Number(x.monto_destino||0);
+    const com=Number(x.comision||0); if(com>0) a.gastosPag[cur(x.comision_moneda)]+=com; });
   // caja bruta (toda la plata REAL que entró menos lo que salió, por moneda efectiva)
   a.cajaBruta={
     USD: a.cobradoReal.USD + a.ingresos.USD - a.gastosPag.USD - a.adelantosSocios.USD - a.devRealizada.USD - a.fxOut.USD + a.fxIn.USD,
@@ -5790,7 +5791,7 @@ function gastoGenDeleteConfirm(id){ if(!confirm("¿Eliminar este movimiento?"))r
 /* ---------- CAMBIOS DE DIVISA (caja, solo socios) ---------- */
 async function cambioUpsert(x, isNew){
   if(CLOUD){
-    const row={id:x.id,fecha:x.fecha||null,moneda_origen:x.moneda_origen,monto_origen:Number(x.monto_origen||0),moneda_destino:x.moneda_destino,monto_destino:Number(x.monto_destino||0),tipo_cambio:Number(x.tipo_cambio||0),medio:x.medio||null,motivo:x.motivo||null,caso_id:x.caso_id||null,gasto_id:x.gasto_id||null,usuario:x.usuario,obs:x.obs||null,comprobante:x.comprobante||null};
+    const row={id:x.id,fecha:x.fecha||null,moneda_origen:x.moneda_origen,monto_origen:Number(x.monto_origen||0),moneda_destino:x.moneda_destino,monto_destino:Number(x.monto_destino||0),tipo_cambio:Number(x.tipo_cambio||0),medio:x.medio||null,motivo:x.motivo||null,caso_id:x.caso_id||null,gasto_id:x.gasto_id||null,usuario:x.usuario,obs:x.obs||null,comprobante:x.comprobante||null,cuenta_origen:x.cuenta_origen||null,cuenta_origen_detalle:x.cuenta_origen_detalle||null,cuenta_destino:x.cuenta_destino||null,cuenta_destino_detalle:x.cuenta_destino_detalle||null,comision:Number(x.comision||0)||null,comision_moneda:x.comision_moneda||null,comision_cuenta:x.comision_cuenta||null,comision_cuenta_detalle:x.comision_cuenta_detalle||null,es_transferencia:!!x.es_transferencia};
     const ins = isNew===true || !(DB.cambios||[]).some(c=>c.id===x.id);
     let res; if(ins) res=await sb.from("cambios_divisa").insert(row).select().maybeSingle(); else res=await sb.from("cambios_divisa").update(row).eq("id",x.id).select().maybeSingle();
     if(res.error){ console.error("cambioUpsert",res.error); toast("Error al guardar el cambio: "+res.error.message,"err"); return null; } return res.data;
@@ -5798,29 +5799,55 @@ async function cambioUpsert(x, isNew){
 }
 async function cambioDelete(id){ if(CLOUD){ const {error}=await sb.from("cambios_divisa").delete().eq("id",id); if(error){ toast("Error al eliminar: "+error.message,"err"); return false; } } DB.cambios=(DB.cambios||[]).filter(c=>c.id!==id); if(!CLOUD)saveLocal(); return true; }
 function cambioModal(id){
-  const editing=!!id; const x=editing?(DB.cambios||[]).find(c=>c.id===id):{moneda_origen:"USD",moneda_destino:"ARS",fecha:todayISO(),usuario:SESSION.id};
-  if(!x){ toast("Cambio no encontrado","err"); return; }
+  const editing=!!id; const x=editing?(DB.cambios||[]).find(c=>c.id===id):{moneda_origen:"ARS",moneda_destino:"ARS",fecha:todayISO(),usuario:SESSION.id};
+  if(!x){ toast("Movimiento no encontrado","err"); return; }
   const casoOpts=`<option value="">— Sin caso —</option>`+casosActivos().map(c=>`<option value="${c.id}" ${x.caso_id===c.id?'selected':''}>${esc(clienteFull(c))}</option>`).join("");
-  modal({title:editing?"Editar cambio de divisa":"Registrar cambio de divisa", size:"", body:`
-    <div class="frow fr3">${inp("cx_fecha","Fecha",x.fecha||"","date")}${sel("cx_mo","Moneda origen",["USD","ARS"],x.moneda_origen||"USD")}${inp("cx_io","Monto que entregás",x.monto_origen||"","number")}</div>
-    <div class="frow fr3">${sel("cx_md","Moneda destino",["ARS","USD"],x.moneda_destino||"ARS")}${inp("cx_id","Monto que recibís",x.monto_destino||"","number")}${inp("cx_tc","Tipo de cambio (auto)",x.tipo_cambio||"","number")}</div>
+  const comMon=x.comision_moneda||x.moneda_origen||"ARS";
+  modal({title:editing?"Editar movimiento entre cuentas":"Registrar cambio / transferencia", size:"", body:`
+    <div class="hint" style="margin:0 0 10px">Movés plata entre dos cuentas. Si las monedas son <b>iguales</b> es una transferencia; si son <b>distintas</b> es un cambio de divisa. Impacta en el tablero de liquidez de cada cuenta.</div>
+    ${inp("cx_fecha","Fecha",x.fecha||"","date")}
+    <div style="border:1px solid var(--line2);border-radius:9px;padding:10px 12px;margin-bottom:10px">
+      <div class="hint" style="margin:0 0 6px"><b>➖ Sale de</b> (cuenta origen)</div>
+      <div class="frow fr2"><div class="field"><label>Moneda origen</label><select id="cx_mo" onchange="refillCuentaSel('cxo',this.value);cxSyncMon()"><option value="ARS" ${x.moneda_origen==="ARS"?"selected":""}>ARS</option><option value="USD" ${x.moneda_origen==="USD"?"selected":""}>USD</option></select></div>${inp("cx_io","Monto que sale",x.monto_origen||"","number")}</div>
+      ${cuentaSelectorHtml("cxo", x.moneda_origen||"ARS", x.cuenta_origen||"", x.cuenta_origen_detalle||"", null, "Cuenta de origen", true)}
+    </div>
+    <div style="border:1px solid var(--line2);border-radius:9px;padding:10px 12px;margin-bottom:10px">
+      <div class="hint" style="margin:0 0 6px"><b>➕ Entra en</b> (cuenta destino)</div>
+      <div class="frow fr2"><div class="field"><label>Moneda destino</label><select id="cx_md" onchange="refillCuentaSel('cxd',this.value);cxSyncMon()"><option value="ARS" ${(x.moneda_destino||"ARS")==="ARS"?"selected":""}>ARS</option><option value="USD" ${x.moneda_destino==="USD"?"selected":""}>USD</option></select></div>${inp("cx_id","Monto que entra",x.monto_destino||"","number")}</div>
+      ${cuentaSelectorHtml("cxd", x.moneda_destino||"ARS", x.cuenta_destino||"", x.cuenta_destino_detalle||"", null, "Cuenta de destino", true)}
+    </div>
+    <div class="field" id="cx_tcbox" style="${(x.moneda_origen&&x.moneda_destino&&x.moneda_origen!==x.moneda_destino)?'':'display:none'}"><label>Tipo de cambio (auto)</label><input id="cx_tc" type="number" value="${x.tipo_cambio||''}"><div class="hint">Se calcula solo si lo dejás vacío.</div></div>
+    <div style="border:1px dashed var(--line2);border-radius:9px;padding:10px 12px;margin-bottom:10px;background:var(--grey-bg)">
+      <div class="hint" style="margin:0 0 6px">Comisión / costo de la operación (opcional)</div>
+      <div class="frow fr2">${inp("cx_com","Comisión",x.comision||"","number")}<div class="field"><label>Moneda comisión</label><select id="cx_common" onchange="refillCuentaSel('cxc',this.value)"><option value="ARS" ${comMon==="ARS"?"selected":""}>ARS</option><option value="USD" ${comMon==="USD"?"selected":""}>USD</option></select></div></div>
+      ${cuentaSelectorHtml("cxc", comMon, x.comision_cuenta||"", x.comision_cuenta_detalle||"", null, "Comisión sale de", true)}
+    </div>
     <div class="frow fr2">${inp("cx_medio","Medio utilizado",x.medio||"")}<div class="field"><label>Caso vinculado (opcional)</label><select id="cx_caso">${casoOpts}</select></div></div>
-    ${inp("cx_motivo","Motivo (ej: pago de mediación)",x.motivo||"")}
-    <div class="field"><label>Observaciones</label><textarea id="cx_obs" rows="2">${esc(x.obs||'')}</textarea></div>
-    <div class="alert alert-info"><span>💱</span><div>El cambio resta de la caja en <b>${esc(x.moneda_origen||'USD')}</b> y suma en <b>${esc(x.moneda_destino||'ARS')}</b>. Si lo vinculás a un gasto, queda registrado de dónde salió ese dinero.</div></div>`,
+    ${inp("cx_motivo","Motivo (ej: pasar a efectivo, pago de mediación)",x.motivo||"")}
+    <div class="field"><label>Observaciones</label><textarea id="cx_obs" rows="2">${esc(x.obs||'')}</textarea></div>`,
     footer:`${editing?`<button class="btn btn-danger" onclick="cambioDeleteConfirm('${id}')">Eliminar</button>`:''}<div style="flex:1"></div><button class="btn btn-ghost" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="saveCambio('${id||''}')">Guardar</button>`});
 }
+function cxSyncMon(){ const mo=val("cx_mo"), md=val("cx_md"); const box=document.getElementById("cx_tcbox"); if(box) box.style.display=(mo&&md&&mo!==md)?'':'none'; }
 async function saveCambio(id){
   const mo=val("cx_mo"),md=val("cx_md"); const io=Number(val("cx_io")||0), idd=Number(val("cx_id")||0);
-  if(!io||!idd){ toast("Cargá los dos montos","err"); return; }
-  if(mo===md){ toast("Las monedas de origen y destino deben ser distintas","err"); return; }
-  const tc=val("cx_tc")?Number(val("cx_tc")):(io?+(idd/io).toFixed(2):0);
+  if(!io||!idd){ toast("Cargá el monto que sale y el que entra","err"); return; }
+  const cuo=readCuentaSel("cxo", mo); if(cuo.error){ toast(cuo.error,"err"); return; }
+  const cud=readCuentaSel("cxd", md); if(cud.error){ toast(cud.error,"err"); return; }
+  if(!cuo.cuenta||!cud.cuenta){ toast("Elegí la cuenta de origen y la de destino","err"); return; }
+  if(cuo.cuenta===cud.cuenta){ toast("La cuenta de origen y la de destino no pueden ser la misma","err"); return; }
+  const esTransfer = (mo===md);
+  const tc = esTransfer ? 1 : (val("cx_tc")?Number(val("cx_tc")):(io?+(idd/io).toFixed(2):0));
+  const com=Number(val("cx_com")||0); let comCta="", comDet="", comMon=val("cx_common")||mo;
+  if(com>0){ const cuc=readCuentaSel("cxc", comMon); if(cuc.error){ toast(cuc.error,"err"); return; } if(!cuc.cuenta){ toast("Elegí de qué cuenta sale la comisión","err"); return; } comCta=cuc.cuenta; comDet=cuc.cuentaDetalle; }
   const isNew=!id;
   const base = id?(DB.cambios||[]).find(c=>c.id===id):{id:newTareaId(), usuario:SESSION.id, created_at:new Date().toISOString()};
-  Object.assign(base,{fecha:val("cx_fecha")||null,moneda_origen:mo,monto_origen:io,moneda_destino:md,monto_destino:idd,tipo_cambio:tc,medio:val("cx_medio"),motivo:val("cx_motivo"),caso_id:val("cx_caso")||null,obs:val("cx_obs")});
+  Object.assign(base,{fecha:val("cx_fecha")||null,moneda_origen:mo,monto_origen:io,moneda_destino:md,monto_destino:idd,tipo_cambio:tc,
+    cuenta_origen:cuo.cuenta,cuenta_origen_detalle:cuo.cuentaDetalle,cuenta_destino:cud.cuenta,cuenta_destino_detalle:cud.cuentaDetalle,
+    comision:com>0?com:null,comision_moneda:com>0?comMon:null,comision_cuenta:com>0?comCta:null,comision_cuenta_detalle:com>0?comDet:null,
+    es_transferencia:esTransfer,medio:val("cx_medio"),motivo:val("cx_motivo"),caso_id:val("cx_caso")||null,obs:val("cx_obs")});
   const r=await cambioUpsert(base,isNew);
   if(r){ DB.cambios=DB.cambios||[]; const i=DB.cambios.findIndex(c=>c.id===base.id); if(i>=0)DB.cambios[i]=CLOUD?r:base; else DB.cambios.unshift(CLOUD?r:base); }
-  closeModal(); toast("Cambio de divisa registrado"); if(ROUTE==="finanzas")renderFinanzasGlobal();
+  closeModal(); toast(esTransfer?"Transferencia registrada":"Cambio de divisa registrado"); if(ROUTE==="finanzas")renderFinanzasGlobal();
 }
 function cambioDeleteConfirm(id){ if(!confirm("¿Eliminar este cambio de divisa?"))return; cambioDelete(id).then(ok=>{ if(ok){ closeModal(); toast("Cambio eliminado"); if(ROUTE==="finanzas")renderFinanzasGlobal(); } }); }
 let FINFILTER={q:"",cobro:"",res:"",dev:"",liq:"",mon:"",liqSocio:""};
@@ -5924,6 +5951,20 @@ function calcTablero(){
     const esIng=(g.categoria==="ingreso"); const signed=esIng?imp:-imp;
     bal[acc]=(bal[acc]||0)+signed;
     pushMov(acc,{fecha:g.fecha||"", concepto:(g.concepto||(esIng?"Ingreso":"Gasto general"))+" · (general)", imp:signed, m:g.moneda, tipo:esIng?"ingreso":"gasto"});
+  });
+  // Cambios de divisa / transferencias entre cuentas: sale de origen, entra en destino, y la comisión resta.
+  (DB.cambios||[]).forEach(x=>{ if(!desdeCorte(x.fecha)) return;
+    const co=x.cuenta_origen, cd=x.cuenta_destino;
+    const io=Number(x.monto_origen||0), idd=Number(x.monto_destino||0);
+    const transf=(x.moneda_origen===x.moneda_destino);
+    const desc = transf ? "Transferencia" : "Cambio "+x.moneda_origen+"→"+x.moneda_destino;
+    if(co && io){ ensureOtros(co,x.cuenta_origen_detalle,x.moneda_origen); bal[co]=(bal[co]||0)-io;
+      pushMov(co,{fecha:x.fecha||"", concepto:desc+" → "+cuentaEtiqueta(cd,x.cuenta_destino_detalle,x.moneda_destino)+(x.motivo?" · "+x.motivo:""), imp:-io, m:x.moneda_origen, tipo:"transfer"}); }
+    if(cd && idd){ ensureOtros(cd,x.cuenta_destino_detalle,x.moneda_destino); bal[cd]=(bal[cd]||0)+idd;
+      pushMov(cd,{fecha:x.fecha||"", concepto:desc+" ← "+cuentaEtiqueta(co,x.cuenta_origen_detalle,x.moneda_origen)+(x.motivo?" · "+x.motivo:""), imp:idd, m:x.moneda_destino, tipo:"transfer"}); }
+    const com=Number(x.comision||0); const cc=x.comision_cuenta;
+    if(com>0 && cc){ ensureOtros(cc,x.comision_cuenta_detalle,x.comision_moneda); bal[cc]=(bal[cc]||0)-com;
+      pushMov(cc,{fecha:x.fecha||"", concepto:"Comisión de "+desc.toLowerCase(), imp:-com, m:x.comision_moneda, tipo:"gasto"}); }
   });
   return {bal, pend, otrosMeta, mov, corte};
 }
@@ -6123,8 +6164,13 @@ function renderFinanzasGlobal(){
   // cambios de divisa
   const cambios=(DB.cambios||[]);
   const cxRows=cambios.length?cambios.map(x=>{ const caso=x.caso_id?DB.casos.find(c=>c.id===x.caso_id):null;
-    return `<tr class="clickable" onclick="cambioModal('${x.id}')"><td>${fdate(x.fecha)}</td><td>${money(x.monto_origen,x.moneda_origen)} → ${money(x.monto_destino,x.moneda_destino)}</td><td>TC ${esc(String(x.tipo_cambio||'—'))}</td><td>${esc(x.motivo||'—')}</td><td>${caso?esc(clienteFull(caso)):'—'}</td><td>${esc(userName(x.usuario))}</td></tr>`;
-  }).join(""):`<tr><td colspan="6" class="empty">Sin cambios de divisa registrados</td></tr>`;
+    const transf=(x.moneda_origen===x.moneda_destino);
+    const tipoBadge=transf?'<span class="badge b-blue">↔ Transferencia</span>':'<span class="badge b-gold">💱 Cambio</span>';
+    const ctaO=x.cuenta_origen?esc(cuentaEtiqueta(x.cuenta_origen,x.cuenta_origen_detalle,x.moneda_origen)):'<span style="color:var(--muted)">s/cuenta</span>';
+    const ctaD=x.cuenta_destino?esc(cuentaEtiqueta(x.cuenta_destino,x.cuenta_destino_detalle,x.moneda_destino)):'<span style="color:var(--muted)">s/cuenta</span>';
+    const comLine=Number(x.comision||0)>0?`<br><small style="color:#c0392b">Comisión ${money(x.comision,x.comision_moneda)}${x.comision_cuenta?' · '+esc(cuentaEtiqueta(x.comision_cuenta,x.comision_cuenta_detalle,x.comision_moneda)):''}</small>`:'';
+    return `<tr class="clickable" onclick="cambioModal('${x.id}')"><td>${fdate(x.fecha)}</td><td>${tipoBadge}<br><b>${money(x.monto_origen,x.moneda_origen)}</b> <small style="color:var(--muted)">(${ctaO})</small> → <b>${money(x.monto_destino,x.moneda_destino)}</b> <small style="color:var(--muted)">(${ctaD})</small>${comLine}</td><td>${transf?'—':'TC '+esc(String(x.tipo_cambio||'—'))}</td><td>${esc(x.motivo||'—')}</td><td>${caso?esc(clienteFull(caso)):'—'}</td><td>${esc(userName(x.usuario))}</td></tr>`;
+  }).join(""):`<tr><td colspan="6" class="empty">Sin cambios ni transferencias registrados</td></tr>`;
   // gastos unificados (de casos + generales). Los adelantos a socios NO son gasto (van a liquidaciones).
   const gastos=allGastos().filter(g=>g.categoria!=='adelanto_socio' && g.categoria!=='ingreso');
   const gAb={USD:0,ARS:0}, gPe={USD:0,ARS:0};
@@ -6149,7 +6195,7 @@ function renderFinanzasGlobal(){
   const movBadge=t=>(t==='Cobro'||t==='Ingreso')?'b-green':(t==='Gasto'||t==='Reembolso')?'b-red':t==='Liquidación'?'b-gold':'b-blue';
   const movRows=movs.length?movs.slice(0,80).map(m=>`<tr><td>${fdate(m.fecha)}</td><td><span class="badge ${movBadge(m.tipo)}">${m.tipo}</span></td><td>${esc(m.detalle)}</td><td style="text-align:right;font-weight:600;color:${m.signo>0?'#1c7a40':m.signo<0?'#c0392b':'var(--muted)'}">${m.fx?'—':(m.signo>0?'+ ':'− ')+money(m.monto,m.moneda)}</td></tr>`).join(""):`<tr><td colspan="4" class="empty">Sin movimientos</td></tr>`;
   // ---- pestañas ----
-  const TABS=[["resumen","Resumen"],["liquidez","💰 Liquidez"],["casos","Casos"],["gastos","Gastos"],["cambios","Cambios de divisa"],["movimientos","Movimientos"]];
+  const TABS=[["resumen","Resumen"],["liquidez","💰 Liquidez"],["casos","Casos"],["gastos","Gastos"],["cambios","Cambios y transferencias"],["movimientos","Movimientos"]];
   if(FINTAB==="liquidaciones") FINTAB="resumen";
   const tabBar=`<div class="tabs" style="margin-bottom:18px">${TABS.map(([k,t])=>`<button class="${FINTAB===k?'active':''}" onclick="setFinTab('${k}')">${t}</button>`).join("")}</div>`;
   // ---- contenido por pestaña ----
@@ -6249,12 +6295,13 @@ function renderFinanzasGlobal(){
     <div class="hint" style="margin:0 0 8px">💡 Asigná a cada gasto la cuenta/plataforma desde donde se pagó (columna <b>Cuenta</b>) para que impacte en el tablero de liquidez. Solo los gastos <b>abonados</b> posteriores a la fecha de corte descuentan de la cuenta.</div>
     <div class="card" style="overflow-x:auto"><table><thead><tr><th>Fecha</th><th>Concepto</th><th>Origen</th><th>Importe</th><th>Estado</th><th>Medio</th><th>Cuenta (liquidez)</th></tr></thead><tbody>${gxRows}</tbody></table></div>`;
   } else if(FINTAB==="cambios"){ cont=`
-    <div style="display:flex;align-items:center;justify-content:space-between;margin:0 0 10px"><div class="sec-title" style="font-weight:700;color:var(--navy)">Cambios de divisa</div><button class="btn btn-primary btn-sm" onclick="cambioModal()">＋ Registrar cambio</button></div>
+    <div style="display:flex;align-items:center;justify-content:space-between;margin:0 0 10px"><div class="sec-title" style="font-weight:700;color:var(--navy)">Cambios y transferencias entre cuentas</div><button class="btn btn-primary btn-sm" onclick="cambioModal()">＋ Nuevo cambio / transferencia</button></div>
+    <div class="hint" style="margin:0 0 8px">↔ Mové plata entre cuentas (misma moneda = transferencia; distinta = cambio de divisa). Cada operación resta de la cuenta de origen y suma en la de destino en el tablero de liquidez.</div>
     <div class="grid g2" style="margin-bottom:10px">
       <div class="stat"><div class="lab">Cambiado de USD → ARS</div><div class="val" style="font-size:18px">${money(a.fxOut.USD,"USD")} → ${money(a.fxIn.ARS,"ARS")}</div></div>
       <div class="stat"><div class="lab">Cambiado de ARS → USD</div><div class="val" style="font-size:18px">${money(a.fxOut.ARS,"ARS")} → ${money(a.fxIn.USD,"USD")}</div></div>
     </div>
-    <div class="card" style="overflow-x:auto"><table><thead><tr><th>Fecha</th><th>Cambio</th><th>T.C.</th><th>Motivo</th><th>Caso</th><th>Registró</th></tr></thead><tbody>${cxRows}</tbody></table></div>`;
+    <div class="card" style="overflow-x:auto"><table><thead><tr><th>Fecha</th><th>Detalle</th><th>T.C.</th><th>Motivo</th><th>Caso</th><th>Registró</th></tr></thead><tbody>${cxRows}</tbody></table></div>`;
   } else if(FINTAB==="liquidez"){ cont=tableroLiquidezHtml();
   } else { cont=`
     <div class="sec-title" style="font-weight:700;color:var(--navy);margin:0 0 8px">Movimientos de caja</div>

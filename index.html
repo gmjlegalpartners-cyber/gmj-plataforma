@@ -477,7 +477,7 @@ function clientFormLink(token){
   if(CLIENT_FORM_BASE) return CLIENT_FORM_BASE.replace(/\/+$/,"") + "/" + token;
   return location.href.split("#")[0] + "#form=" + token;
 }
-const BUILD = "2026.12.18 · B90";
+const BUILD = "2026.12.18 · B91";
 // Envío automático de mail por Gmail (backend send-mail). En pausa por ahora:
 // el mail funciona en modo manual (descarga el PDF + abre el correo para adjuntar).
 const MAIL_AUTO_SEND = false;
@@ -5562,8 +5562,8 @@ function fechaReembolso(c){ const f=c.finanzas||{}; if(f.fechaDevolucion) return
 // lista unificada de TODOS los gastos (de casos + generales) para analizar en un solo lugar
 function allGastos(){
   const out=[];
-  casosActivos().forEach(c=>(c.gastos||[]).forEach(g=>{ if(!Number(g.importe||0))return; out.push({fecha:g.fecha,concepto:g.nombre,importe:Number(g.importe||0),moneda:g.moneda,estado:g.estado,medio:g.medio,origen:clienteFull(c),casoId:c.id,gid:g.id,cambioId:g.cambioId,tipo:'caso'}); }));
-  (DB.gastosGen||[]).forEach(g=>{ if(!Number(g.importe||0))return; out.push({fecha:g.fecha,concepto:g.concepto,importe:Number(g.importe||0),moneda:g.moneda,estado:g.estado,medio:g.medio,origen:'General del estudio',ggId:g.id,cambioId:g.cambio_id,categoria:g.categoria,tipo:'general'}); });
+  casosActivos().forEach(c=>(c.gastos||[]).forEach(g=>{ if(!Number(g.importe||0))return; out.push({fecha:g.fecha,concepto:g.nombre,importe:Number(g.importe||0),moneda:g.moneda,estado:g.estado,medio:g.medio,cuenta:g.cuenta||"",cuentaDetalle:g.cuentaDetalle||"",origen:clienteFull(c),casoId:c.id,gid:g.id,cambioId:g.cambioId,tipo:'caso'}); }));
+  (DB.gastosGen||[]).forEach(g=>{ if(!Number(g.importe||0))return; out.push({fecha:g.fecha,concepto:g.concepto,importe:Number(g.importe||0),moneda:g.moneda,estado:g.estado,medio:g.medio,cuenta:g.cuenta||"",cuentaDetalle:g.cuenta_detalle||"",origen:'General del estudio',ggId:g.id,cambioId:g.cambio_id,categoria:g.categoria,tipo:'general'}); });
   out.sort((a,b)=>(b.fecha||"").localeCompare(a.fecha||""));
   return out;
 }
@@ -5744,7 +5744,7 @@ function finLiqBlock(c){
 /* ---------- GASTOS GENERALES DEL ESTUDIO (solo socios) ---------- */
 async function gastoGenUpsert(g,isNew){
   if(CLOUD){
-    const row={id:g.id,fecha:g.fecha||null,concepto:g.concepto||null,categoria:g.categoria||null,socio:g.socio||null,moneda:g.moneda||"ARS",importe:Number(g.importe||0),estado:g.estado||"abonado",medio:g.medio||null,cambio_id:g.cambio_id||null,obs:g.obs||null,comprobante:g.comprobante||null,usuario:g.usuario};
+    const row={id:g.id,fecha:g.fecha||null,concepto:g.concepto||null,categoria:g.categoria||null,socio:g.socio||null,moneda:g.moneda||"ARS",importe:Number(g.importe||0),estado:g.estado||"abonado",medio:g.medio||null,cuenta:g.cuenta||null,cuenta_detalle:g.cuenta_detalle||null,cambio_id:g.cambio_id||null,obs:g.obs||null,comprobante:g.comprobante||null,usuario:g.usuario};
     const ins=isNew===true || !(DB.gastosGen||[]).some(x=>x.id===g.id);
     let res; if(ins) res=await sb.from("gastos_generales").insert(row).select().maybeSingle(); else res=await sb.from("gastos_generales").update(row).eq("id",g.id).select().maybeSingle();
     if(res.error){ console.error("gastoGenUpsert",res.error); toast("Error al guardar el gasto: "+res.error.message,"err"); return null; } return res.data;
@@ -6043,6 +6043,29 @@ async function confirmarPagoPendiente(casoId, pid){
   toast("Pago confirmado ✓");
   if(ROUTE==="operativa") renderCajaOperativa(); else if(ROUTE==="finanzas") renderFinanzasGlobal();
 }
+function asignarCuentaGasto(tipo, id, casoId, moneda){
+  if(!isSocio()) return;
+  const m = moneda||"ARS";
+  let cur="", det="";
+  if(tipo==="general"){ const g=(DB.gastosGen||[]).find(x=>x.id===id); if(g){ cur=g.cuenta||""; det=g.cuenta_detalle||""; } }
+  else { const c=DB.casos.find(x=>x.id===casoId); const g=c&&(c.gastos||[]).find(x=>x.id===id); if(g){ cur=g.cuenta||""; det=g.cuentaDetalle||""; } }
+  modal({title:"¿Desde qué cuenta se pagó?", size:"sm", body:`
+    ${cuentaSelectorHtml("acg", m, cur, det, null, "Cuenta / plataforma", true)}
+    <div class="hint" style="margin-top:8px">Esto descuenta el gasto de esa cuenta en el tablero de liquidez (si está <b>abonado</b> y es posterior a la fecha de corte). Dejalo en "— Sin asignar —" para que no impacte en liquidez.</div>`,
+    footer:`<button class="btn btn-ghost" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="asignarCuentaGastoSave('${tipo}','${id}','${casoId||''}','${m}')">Guardar</button>`});
+}
+async function asignarCuentaGastoSave(tipo, id, casoId, moneda){
+  const cu=readCuentaSel("acg", moneda); if(cu.error){ toast(cu.error,"err"); return; }
+  if(tipo==="general"){ const g=(DB.gastosGen||[]).find(x=>x.id===id); if(!g){ toast("Gasto no encontrado","err"); return; }
+    g.cuenta=cu.cuenta||null; g.cuenta_detalle=cu.cuentaDetalle||null; if(cu.medio) g.medio=cu.medio;
+    const r=await gastoGenUpsert(g,false); if(r&&CLOUD){ const i=DB.gastosGen.findIndex(x=>x.id===id); if(i>=0)DB.gastosGen[i]=r; }
+  } else {
+    const c=DB.casos.find(x=>x.id===casoId); const g=c&&(c.gastos||[]).find(x=>x.id===id); if(!g){ toast("Gasto no encontrado","err"); return; }
+    g.cuenta=cu.cuenta||""; g.cuentaDetalle=cu.cuentaDetalle||""; if(cu.medio) g.medio=cu.medio;
+    await persistCaso(c);
+  }
+  closeModal(); toast("Cuenta asignada ✓"); if(ROUTE==="finanzas") renderFinanzasGlobal();
+}
 function renderFinanzasGlobal(){
   setCrumb("Finanzas global"); topActions("");
   const a=calcFinanzasGlobal();
@@ -6108,8 +6131,12 @@ function renderFinanzasGlobal(){
   gastos.forEach(g=>{ const m=g.moneda==='ARS'?'ARS':'USD'; if(g.estado==='no corresponde')return; if(g.estado==='abonado')gAb[m]+=g.importe; else gPe[m]+=g.importe; });
   const gxRows=gastos.length?gastos.map(g=>{ const cx=g.cambioId?(DB.cambios||[]).find(c=>c.id===g.cambioId):null;
     const onclick = g.tipo==='general'?`gastoGenModal('${g.ggId}')`:`go('caso','${g.casoId}')`;
-    return `<tr class="clickable" onclick="${onclick}"><td>${fdate(g.fecha)}</td><td><b>${esc(g.concepto||'—')}</b>${cx?`<br><small style="color:var(--gold)">💱 con cambio de ${money(cx.monto_origen,cx.moneda_origen)}</small>`:''}</td><td>${g.tipo==='general'?'<span class="badge b-grey">General</span>':'<span class="badge b-blue">'+esc(g.origen)+'</span>'}</td><td>${money(g.importe,g.moneda)}</td><td><span class="badge ${g.estado==='abonado'?'b-green':g.estado==='pendiente'?'b-amber':'b-grey'}">${esc(g.estado)}</span></td><td>${esc(g.medio||'—')}</td></tr>`;
-  }).join(""):`<tr><td colspan="6" class="empty">Sin gastos registrados</td></tr>`;
+    const idArg = g.tipo==='general' ? `'general','${g.ggId}',null` : `'caso','${g.gid}','${g.casoId}'`;
+    const cuBtn = g.cuenta
+      ? `<button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();asignarCuentaGasto(${idArg},'${g.moneda}')" title="Cambiar cuenta" style="max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">💳 ${esc(cuentaEtiqueta(g.cuenta,g.cuentaDetalle,g.moneda))}</button>`
+      : `<button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();asignarCuentaGasto(${idArg},'${g.moneda}')" style="color:var(--gold);border:1px dashed var(--line2)">＋ asignar</button>`;
+    return `<tr class="clickable" onclick="${onclick}"><td>${fdate(g.fecha)}</td><td><b>${esc(g.concepto||'—')}</b>${cx?`<br><small style="color:var(--gold)">💱 con cambio de ${money(cx.monto_origen,cx.moneda_origen)}</small>`:''}</td><td>${g.tipo==='general'?'<span class="badge b-grey">General</span>':'<span class="badge b-blue">'+esc(g.origen)+'</span>'}</td><td>${money(g.importe,g.moneda)}</td><td><span class="badge ${g.estado==='abonado'?'b-green':g.estado==='pendiente'?'b-amber':'b-grey'}">${esc(g.estado)}</span></td><td>${esc(g.medio||'—')}</td><td onclick="event.stopPropagation()">${cuBtn}</td></tr>`;
+  }).join(""):`<tr><td colspan="7" class="empty">Sin gastos registrados</td></tr>`;
   // movimientos de caja (cobros, gastos, cambios)
   const movs=[];
   casosActivos().forEach(c=>{ (c.pagos||[]).forEach(p=>movs.push({fecha:p.fecha,tipo:"Cobro",detalle:clienteFull(c),monto:Number(p.importe||0),moneda:p.moneda,signo:1}));
@@ -6219,7 +6246,8 @@ function renderFinanzasGlobal(){
       <div class="stat amber"><div class="lab">Pendientes (USD · ARS)</div><div class="val" style="font-size:16px">${money(gPe.USD,"USD")} · ${money(gPe.ARS,"ARS")}</div></div>
       <div class="stat"><div class="lab">Total de gastos</div><div class="val" style="font-size:16px">${gastos.length}</div><div class="sub">incluye gastos de cada caso</div></div>
     </div>
-    <div class="card" style="overflow-x:auto"><table><thead><tr><th>Fecha</th><th>Concepto</th><th>Origen</th><th>Importe</th><th>Estado</th><th>Medio</th></tr></thead><tbody>${gxRows}</tbody></table></div>`;
+    <div class="hint" style="margin:0 0 8px">💡 Asigná a cada gasto la cuenta/plataforma desde donde se pagó (columna <b>Cuenta</b>) para que impacte en el tablero de liquidez. Solo los gastos <b>abonados</b> posteriores a la fecha de corte descuentan de la cuenta.</div>
+    <div class="card" style="overflow-x:auto"><table><thead><tr><th>Fecha</th><th>Concepto</th><th>Origen</th><th>Importe</th><th>Estado</th><th>Medio</th><th>Cuenta (liquidez)</th></tr></thead><tbody>${gxRows}</tbody></table></div>`;
   } else if(FINTAB==="cambios"){ cont=`
     <div style="display:flex;align-items:center;justify-content:space-between;margin:0 0 10px"><div class="sec-title" style="font-weight:700;color:var(--navy)">Cambios de divisa</div><button class="btn btn-primary btn-sm" onclick="cambioModal()">＋ Registrar cambio</button></div>
     <div class="grid g2" style="margin-bottom:10px">
